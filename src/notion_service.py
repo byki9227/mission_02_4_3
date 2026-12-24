@@ -253,6 +253,75 @@ class NotionService:
     def _save_state(self, state: dict[str, Any]) -> None:
         self.state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    def _list_block_children(self, block_id: str) -> list[dict[str, Any]]:
+        children: list[dict[str, Any]] = []
+        cursor: str | None = None
+        while True:
+            path = f"/blocks/{block_id}/children?page_size=100"
+            if cursor:
+                path += f"&start_cursor={cursor}"
+            resp = self._request("GET", path)
+            children.extend(resp.get("results") or [])
+            if not resp.get("has_more"):
+                break
+            cursor = resp.get("next_cursor")
+            if not cursor:
+                break
+        return children
+
+    def recover_existing_archive_state(self) -> dict[str, Any]:
+        """Rediscover the existing OmniPost page archive DB when local runtime state is missing."""
+        state = self._load_state()
+        page_id = self.settings.notion_page_id
+        if state.get("page_id") == page_id and state.get("database_id"):
+            db_valid, refreshed_ds_id = self._verify_existing_database(state["database_id"])
+            if db_valid:
+                if refreshed_ds_id:
+                    state["data_source_id"] = refreshed_ds_id
+                return state
+
+        try:
+            children = self._list_block_children(page_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not inspect Notion page %s for archive recovery: %s", page_id, exc)
+            return state
+
+        database_id = ""
+        data_source_id: str | None = None
+        hero_heading_id = str(state.get("hero_heading_id") or "")
+        hero_image_block_id = str(state.get("hero_image_block_id") or "")
+        ab_callout_id = str(state.get("ab_callout_id") or "")
+        for idx, child in enumerate(children):
+            btype = child.get("type")
+            payload = child.get(btype) or {}
+            rich = payload.get("rich_text") or []
+            text = "".join(item.get("plain_text", "") for item in rich) if isinstance(rich, list) else ""
+            if btype == "heading_2" and "최신 생성 대표 이미지" in text:
+                hero_heading_id = child["id"]
+                if idx + 1 < len(children) and children[idx + 1].get("type") == "image":
+                    hero_image_block_id = children[idx + 1]["id"]
+            if btype == "child_database" and not database_id:
+                database_id = child["id"]
+            if btype == "callout" and ("A/B" in text or "친근" in text or "전문" in text):
+                ab_callout_id = child["id"]
+
+        if database_id:
+            db_valid, data_source_id = self._verify_existing_database(database_id)
+            if db_valid:
+                state.update(
+                    {
+                        "page_id": page_id,
+                        "database_id": database_id,
+                        "data_source_id": data_source_id or state.get("data_source_id"),
+                        "hero_heading_id": hero_heading_id,
+                        "hero_image_block_id": hero_image_block_id,
+                        "ab_callout_id": ab_callout_id,
+                    }
+                )
+                self._save_state(state)
+                logger.info("Recovered Notion archive state from existing page %s", page_id)
+        return state
+
     def _verify_existing_database(self, database_id: str) -> tuple[bool, str | None]:
         """Check whether stored inline database still exists and is not archived/trashed."""
         if not database_id:
@@ -371,7 +440,7 @@ class NotionService:
 
         file_upload_id = self.upload_image_direct(hero_png_bytes, filename="hero_image.png")
 
-        state = self._load_state()
+        state = self.recover_existing_archive_state()
         db_valid = False
         database_id = ""
         data_source_id: str | None = None
@@ -429,6 +498,7 @@ class NotionService:
             outro_results = appended_outro.get("results") or []
             ab_callout_id = outro_results[-1]["id"] if outro_results else ""
 
+            previous_console = (self._load_state() or {}).get("my_omniposting")
             state = {
                 "page_id": page_id,
                 "database_id": database_id,
@@ -438,6 +508,8 @@ class NotionService:
                 "ab_callout_id": ab_callout_id,
                 "initialized_at": iso_timestamp,
             }
+            if previous_console:
+                state["my_omniposting"] = previous_console
             self._save_state(state)
         else:
             # Re-run: refresh latest hero image block right under Section 3 heading without duplicating DB or headers

@@ -112,6 +112,7 @@ uvicorn src.web_app:app --reload
 4. Google Blogger를 쓴다면 OAuth 승인된 리디렉션 URI에  
    `https://<your-project>.vercel.app/api/blogger/oauth/callback` 을 추가하고,  
    `PUBLIC_BASE_URL=https://<your-project>.vercel.app` 또는 `BLOGGER_REDIRECT_URI`를 함께 넣습니다.
+   코드는 `PUBLIC_BASE_URL`이 비어 있어도 `VERCEL_PROJECT_PRODUCTION_URL`을 우선 사용해 배포마다 바뀌는 `VERCEL_URL`로 OAuth가 흔들리지 않게 고정합니다.
 5. Deploy 후 배포 URL에서 `templates/index.html` 스튜디오가 열리는지 확인합니다.
 
 필수에 가까운 Vercel 환경변수:
@@ -121,7 +122,8 @@ uvicorn src.web_app:app --reload
 - `BLOGGER_CLIENT_ID`, `BLOGGER_CLIENT_SECRET`, `BLOGGER_REFRESH_TOKEN`, `BLOGGER_BLOG_ID`
 - `TELEGRAPH_ACCESS_TOKEN` (비워 두면 첫 실행 시 발급을 시도합니다)
 
-Vercel에서는 파일 쓰기가 `/tmp/omnipost`로 우회되며, 일괄 파이프라인은 백그라운드 스레드 대신 요청 안에서 완료됩니다.
+Vercel에서는 파일 쓰기가 `/tmp/omnipost`로 우회되며, 일괄 파이프라인은 백그라운드 스레드 대신 요청 안에서 완료됩니다.  
+`.notion_state.json`이 없어도 `NOTION_CONSOLE_PAGE_ID`의 기존 My OmniPosting 페이지·아카이브 DB를 다시 찾아 히스토리와 임시저장을 복구하며, 기존 콘솔 블록을 지우지 않습니다.
 
 ---
 

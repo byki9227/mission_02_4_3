@@ -96,16 +96,34 @@ def ensure_runtime_storage() -> None:
         dest.write_bytes(item.read_bytes())
 
 
+def _normalize_public_origin(raw: str) -> str:
+    """Normalize a host or origin into a scheme-qualified public base URL."""
+    value = (raw or "").strip().rstrip("/")
+    if not value:
+        return ""
+    if value.startswith("http://") or value.startswith("https://"):
+        return value
+    return f"https://{value}"
+
+
 def get_public_base_url() -> str:
-    """Return the public site origin used for OAuth callbacks and absolute links."""
-    explicit = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+    """Return the public site origin used for OAuth callbacks and absolute links.
+
+    Priority:
+      1. PUBLIC_BASE_URL (explicit production pin)
+      2. VERCEL_PROJECT_PRODUCTION_URL (stable Vercel production domain)
+      3. VERCEL_URL (unique deployment host; last Vercel fallback)
+      4. Local studio origin
+    """
+    explicit = _normalize_public_origin(os.getenv("PUBLIC_BASE_URL", ""))
     if explicit:
         return explicit
-    vercel_url = os.getenv("VERCEL_URL", "").strip().rstrip("/")
+    production = _normalize_public_origin(os.getenv("VERCEL_PROJECT_PRODUCTION_URL", ""))
+    if production:
+        return production
+    vercel_url = _normalize_public_origin(os.getenv("VERCEL_URL", ""))
     if vercel_url:
-        if vercel_url.startswith("http://") or vercel_url.startswith("https://"):
-            return vercel_url
-        return f"https://{vercel_url}"
+        return vercel_url
     return "http://127.0.0.1:8000"
 
 

@@ -21,7 +21,7 @@ from typing import Any
 
 import requests
 
-from src.config import NOTION_STATE_PATH, OUTPUT_DIR, RUNTIME_DIR, Settings
+from src.config import NOTION_STATE_PATH, OUTPUT_DIR, RUNTIME_DIR, Settings, get_public_base_url
 from src.gemini_service import (
     GeminiContentService,
     enforce_telegraph_hard_limit,
@@ -130,11 +130,11 @@ class NotionConsoleService:
         self,
         settings: Settings,
         *,
-        base_url: str = "http://127.0.0.1:8000",
+        base_url: str | None = None,
         state_path: Path = NOTION_STATE_PATH,
     ) -> None:
         self.settings = settings
-        self.base_url = base_url.rstrip("/")
+        self.base_url = (base_url or get_public_base_url()).rstrip("/")
         self.state_path = state_path
         self.notion = NotionService(settings, state_path=state_path)
 
@@ -196,6 +196,392 @@ class NotionConsoleService:
         except Exception:  # noqa: BLE001
             return False, ""
 
+    def _list_block_children(self, block_id: str) -> list[dict[str, Any]]:
+        """Return every child block, following Notion pagination."""
+        children: list[dict[str, Any]] = []
+        cursor: str | None = None
+        while True:
+            path = f"/blocks/{block_id}/children?page_size=100"
+            if cursor:
+                path += f"&start_cursor={cursor}"
+            resp = self.notion._request("GET", path)
+            children.extend(resp.get("results") or [])
+            if not resp.get("has_more"):
+                break
+            cursor = resp.get("next_cursor")
+            if not cursor:
+                break
+        return children
+
+    @staticmethod
+    def _block_plain_text(block: dict[str, Any]) -> str:
+        btype = str(block.get("type") or "")
+        payload = block.get(btype) or {}
+        if btype == "child_database":
+            return str(payload.get("title") or "")
+        rich = payload.get("rich_text") or payload.get("title") or []
+        if isinstance(rich, list):
+            return "".join(str(item.get("plain_text") or "") for item in rich)
+        return str(rich or "")
+
+    def _untrash_block(self, block_id: str) -> bool:
+        if not block_id:
+            return False
+        try:
+            restored = self.notion._request("PATCH", f"/blocks/{block_id}", json_body={"in_trash": False})
+            return not (restored.get("archived") or restored.get("in_trash"))
+        except Exception:  # noqa: BLE001
+            try:
+                restored = self.notion._request("PATCH", f"/blocks/{block_id}", json_body={"archived": False})
+                return not (restored.get("archived") or restored.get("in_trash"))
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Could not restore Notion block %s: %s", block_id, exc)
+                return False
+
+    def _untrash_database(self, database_id: str) -> bool:
+        if not database_id:
+            return False
+        try:
+            restored = self.notion._request("PATCH", f"/databases/{database_id}", json_body={"in_trash": False})
+            return not (restored.get("archived") or restored.get("in_trash"))
+        except Exception:  # noqa: BLE001
+            try:
+                restored = self.notion._request("PATCH", f"/databases/{database_id}", json_body={"archived": False})
+                return not (restored.get("archived") or restored.get("in_trash"))
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Could not restore Notion database %s: %s", database_id, exc)
+                return False
+
+    def _restore_cached_console_artifacts(self, console_state: dict[str, Any]) -> None:
+        """Untrash previously known console blocks and archive DB when local IDs still exist."""
+        block_keys = (
+            "heading_id",
+            "status_box_id",
+            "topic_box_id",
+            "notes_box_id",
+            "menu_bar_1_id",
+            "image_box_id",
+            "blog_box_id",
+            "ig_box_id",
+            "tg_box_id",
+            "menu_bar_2_id",
+            "divider_id",
+            "history_heading_id",
+        )
+        for key in block_keys:
+            block_id = str(console_state.get(key) or "")
+            if block_id and not self._block_is_alive(block_id):
+                self._untrash_block(block_id)
+        db_id = str(console_state.get("console_database_id") or "")
+        if db_id:
+            alive, _ = self.notion._verify_existing_database(db_id)
+            if not alive:
+                self._untrash_database(db_id)
+
+    def _database_row_count(self, data_source_id: str | None) -> int:
+        if not data_source_id:
+            return 0
+        try:
+            query = self.notion._request(
+                "POST",
+                f"/data_sources/{data_source_id}/query",
+                json_body={"page_size": 100},
+            )
+            results = query.get("results") or []
+            extra = 1 if query.get("has_more") else 0
+            return len(results) + extra
+        except Exception:  # noqa: BLE001
+            return 0
+
+    def _resolve_database_ids(self, database_id: str) -> tuple[str, str | None]:
+        alive, ds_id = self.notion._verify_existing_database(database_id)
+        if not alive:
+            if not self._untrash_database(database_id):
+                return "", None
+            alive, ds_id = self.notion._verify_existing_database(database_id)
+            if not alive:
+                return "", None
+        if not ds_id:
+            try:
+                refreshed = self.notion._request("GET", f"/databases/{database_id}")
+                ds_list = refreshed.get("data_sources") or []
+                if ds_list:
+                    ds_id = ds_list[0]["id"]
+            except Exception:  # noqa: BLE001
+                ds_id = None
+        return database_id, ds_id
+
+    def _discover_console_layouts(self, children: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Find one or more generated My OmniPosting editor layouts in page children."""
+        layouts: list[dict[str, Any]] = []
+        idx = 0
+        while idx < len(children):
+            block = children[idx]
+            text = self._block_plain_text(block)
+            if block.get("type") != "heading_2" or "데일리 콘텐츠 작성" not in text:
+                idx += 1
+                continue
+
+            end = idx + 1
+            while end < len(children):
+                nxt = children[end]
+                if nxt.get("type") == "heading_2" and "데일리 콘텐츠 작성" in self._block_plain_text(nxt):
+                    break
+                end += 1
+            window = children[idx:end]
+            layout: dict[str, Any] = {"heading_id": block["id"], "_block_ids": []}
+            callouts = [item for item in window[1:] if item.get("type") == "callout"]
+            previous = children[idx - 1] if idx > 0 else None
+            if previous and previous.get("type") == "callout":
+                prev_text = self._block_plain_text(previous)
+                if "준비 완료" in prev_text or prev_text.startswith("🟢") or prev_text.startswith("✍️") or prev_text.startswith("🚀"):
+                    callouts = [previous, *callouts]
+                    layout["_block_ids"].append(previous["id"])
+            if len(callouts) < 8:
+                idx += 1
+                continue
+
+            layout["status_box_id"] = callouts[0]["id"]
+            layout["topic_box_id"] = callouts[1]["id"]
+            layout["notes_box_id"] = callouts[2]["id"]
+            layout["menu_bar_1_id"] = callouts[3]["id"]
+            layout["image_box_id"] = callouts[4]["id"]
+            layout["blog_box_id"] = callouts[5]["id"]
+            layout["ig_box_id"] = callouts[6]["id"]
+            layout["tg_box_id"] = callouts[7]["id"]
+            if len(callouts) >= 9:
+                layout["menu_bar_2_id"] = callouts[8]["id"]
+
+            for item in window:
+                layout["_block_ids"].append(item["id"])
+                item_text = self._block_plain_text(item)
+                if item.get("type") == "divider" and "divider_id" not in layout:
+                    layout["divider_id"] = item["id"]
+                if item.get("type") == "heading_2" and "누적 발행" in item_text:
+                    layout["history_heading_id"] = item["id"]
+                if item.get("type") == "child_database" and CONSOLE_DB_TITLE in item_text:
+                    layout["console_database_id"] = item["id"]
+
+            required = (
+                "status_box_id",
+                "topic_box_id",
+                "notes_box_id",
+                "menu_bar_1_id",
+                "image_box_id",
+                "blog_box_id",
+                "ig_box_id",
+                "tg_box_id",
+                "menu_bar_2_id",
+            )
+            if all(layout.get(key) for key in required):
+                layouts.append(layout)
+            idx += 1
+        return layouts
+
+    def _pick_best_console_layout(self, layouts: list[dict[str, Any]]) -> dict[str, Any] | None:
+        if not layouts:
+            return None
+        scored: list[tuple[int, int, dict[str, Any]]] = []
+        for order, layout in enumerate(layouts):
+            db_id = str(layout.get("console_database_id") or "")
+            ds_id = None
+            row_count = 0
+            if db_id:
+                resolved_db, ds_id = self._resolve_database_ids(db_id)
+                layout["console_database_id"] = resolved_db or db_id
+                layout["console_data_source_id"] = ds_id
+                row_count = self._database_row_count(ds_id)
+            scored.append((row_count, order, layout))
+        # Prefer richer archives, then the earliest complete layout so a fresh rebuild does not replace the original desk.
+        scored.sort(key=lambda item: (item[0], -item[1]), reverse=True)
+        chosen = scored[0][2]
+        richest_db = ""
+        richest_ds = None
+        richest_rows = -1
+        for layout in layouts:
+            db_id = str(layout.get("console_database_id") or "")
+            ds_id = layout.get("console_data_source_id")
+            rows = self._database_row_count(ds_id) if ds_id else 0
+            if db_id and rows > richest_rows:
+                richest_rows = rows
+                richest_db = db_id
+                richest_ds = ds_id
+        if richest_db and richest_rows > self._database_row_count(chosen.get("console_data_source_id")):
+            chosen["console_database_id"] = richest_db
+            chosen["console_data_source_id"] = richest_ds
+        return chosen
+
+    def _recover_console_state_from_page(
+        self,
+        page_id: str,
+        *,
+        page_url: str = "",
+        parent_mode: str = "root_page",
+        cached_state: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """Rebuild console IDs from the live Notion page instead of creating a new layout."""
+        alive, live_url = self._page_is_alive(page_id)
+        if not alive:
+            if cached_state:
+                self._restore_cached_console_artifacts(cached_state)
+            alive, live_url = self._page_is_alive(page_id)
+            if not alive:
+                return None
+
+        if cached_state:
+            self._restore_cached_console_artifacts(cached_state)
+
+        children = self._list_block_children(page_id)
+        layouts = self._discover_console_layouts(children)
+        chosen = self._pick_best_console_layout(layouts)
+        if cached_state:
+            cached_heading = str(cached_state.get("heading_id") or "")
+            cached_status = str(cached_state.get("status_box_id") or "")
+            for layout in layouts:
+                if layout.get("heading_id") == cached_heading or layout.get("status_box_id") == cached_status:
+                    chosen = layout
+                    break
+        if not chosen:
+            return None
+
+        richest_db = str(chosen.get("console_database_id") or "")
+        richest_ds = chosen.get("console_data_source_id")
+        richest_rows = self._database_row_count(richest_ds) if richest_ds else -1
+        for item in children:
+            if item.get("type") != "child_database":
+                continue
+            if CONSOLE_DB_TITLE not in self._block_plain_text(item):
+                continue
+            db_id, ds_id = self._resolve_database_ids(item["id"])
+            rows = self._database_row_count(ds_id)
+            if db_id and rows > richest_rows:
+                richest_db, richest_ds, richest_rows = db_id, ds_id, rows
+        if cached_state and cached_state.get("console_database_id"):
+            cached_db, cached_ds = self._resolve_database_ids(str(cached_state["console_database_id"]))
+            if cached_db:
+                richest_db, richest_ds = cached_db, cached_ds
+        if richest_db:
+            chosen["console_database_id"] = richest_db
+            chosen["console_data_source_id"] = richest_ds
+
+        image_children = self._list_block_children(chosen["image_box_id"])
+        image_blocks = [item for item in image_children if item.get("type") == "image"]
+        generated_image_block_id = image_blocks[-1]["id"] if image_blocks else ""
+
+        recovered = {
+            "console_page_id": page_id,
+            "console_page_url": page_url or live_url,
+            "parent_mode": parent_mode,
+            "console_database_id": chosen.get("console_database_id") or "",
+            "console_data_source_id": chosen.get("console_data_source_id"),
+            "heading_id": chosen.get("heading_id") or "",
+            "status_box_id": chosen["status_box_id"],
+            "topic_box_id": chosen["topic_box_id"],
+            "notes_box_id": chosen["notes_box_id"],
+            "menu_bar_1_id": chosen["menu_bar_1_id"],
+            "image_box_id": chosen["image_box_id"],
+            "blog_box_id": chosen["blog_box_id"],
+            "ig_box_id": chosen["ig_box_id"],
+            "tg_box_id": chosen["tg_box_id"],
+            "menu_bar_2_id": chosen["menu_bar_2_id"],
+            "divider_id": chosen.get("divider_id") or "",
+            "history_heading_id": chosen.get("history_heading_id") or "",
+            "active_draft_id": (cached_state or {}).get("active_draft_id") or "",
+            "active_row_ids": (cached_state or {}).get("active_row_ids") or {},
+            "generated_image_block_id": generated_image_block_id,
+            "visual_prompt": (cached_state or {}).get("visual_prompt") or "",
+        }
+        self._dedupe_console_layouts(page_id, layouts, chosen)
+        self._refresh_console_menu_links(recovered)
+        logger.info(
+            "Recovered Notion console state from existing page %s (database=%s)",
+            page_id,
+            recovered.get("console_database_id"),
+        )
+        return recovered
+
+    def _dedupe_console_layouts(
+        self,
+        page_id: str,
+        layouts: list[dict[str, Any]],
+        keep: dict[str, Any],
+    ) -> None:
+        """Archive duplicate generated console copies left by earlier stateless rebuilds."""
+        keep_ids = set(keep.get("_block_ids") or [])
+        keep_ids.update(
+            str(keep.get(key) or "")
+            for key in (
+                "heading_id",
+                "status_box_id",
+                "topic_box_id",
+                "notes_box_id",
+                "menu_bar_1_id",
+                "image_box_id",
+                "blog_box_id",
+                "ig_box_id",
+                "tg_box_id",
+                "menu_bar_2_id",
+                "divider_id",
+                "history_heading_id",
+                "console_database_id",
+            )
+        )
+        for layout in layouts:
+            if layout is keep or layout.get("heading_id") == keep.get("heading_id"):
+                continue
+            for block_id in layout.get("_block_ids") or []:
+                if not block_id or block_id in keep_ids:
+                    continue
+                try:
+                    self.notion._request("DELETE", f"/blocks/{block_id}")
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Duplicate console block cleanup skipped for %s: %s", block_id, exc)
+
+        keep_db = str(keep.get("console_database_id") or "")
+        for child in self._list_block_children(page_id):
+            if child.get("type") != "child_database":
+                continue
+            db_id = child["id"]
+            if db_id == keep_db or CONSOLE_DB_TITLE not in self._block_plain_text(child):
+                continue
+            _, ds_id = self._resolve_database_ids(db_id)
+            if self._database_row_count(ds_id) > 0:
+                continue
+            try:
+                self.notion._request("DELETE", f"/blocks/{db_id}")
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Empty duplicate archive DB cleanup skipped for %s: %s", db_id, exc)
+        logger.info("Checked duplicate console layouts on page %s", page_id)
+
+    def _refresh_console_menu_links(self, console_state: dict[str, Any]) -> None:
+        """Rewrite Notion pill-button URLs so they point at the current public studio origin."""
+        updates = (
+            ("menu_bar_1_id", self._build_menu_bar_1_rich_text()),
+            ("menu_bar_2_id", self._build_menu_bar_2_rich_text()),
+        )
+        for key, rich_text in updates:
+            block_id = str(console_state.get(key) or "")
+            if not block_id:
+                continue
+            try:
+                current = self.notion._request("GET", f"/blocks/{block_id}")
+                existing = "".join(
+                    str(item.get("href") or ((item.get("text") or {}).get("link") or {}).get("url") or "")
+                    for item in ((current.get("callout") or {}).get("rich_text") or [])
+                )
+                local_origin = "127.0.0.1:8000" in self.base_url
+                if local_origin and "127.0.0.1:8000" in existing:
+                    continue
+                if (not local_origin) and self.base_url in existing and "127.0.0.1:8000" not in existing:
+                    continue
+                self.notion._request(
+                    "PATCH",
+                    f"/blocks/{block_id}",
+                    json_body={"callout": {"rich_text": rich_text}},
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Console menu link refresh skipped for %s: %s", block_id, exc)
+
     def _create_dedicated_console_page(self) -> tuple[str, str, str]:
         """Configure user's top-level root page if NOTION_CONSOLE_PAGE_ID is set, else create 'My OmniPosting'."""
         title_prop = {"title": {"title": _rich_text(CONSOLE_PAGE_TITLE)}}
@@ -212,14 +598,7 @@ class NotionConsoleService:
                     "properties": title_prop,
                 },
             )
-            existing_children = (
-                self.notion._request("GET", f"/blocks/{configured_id}/children?page_size=100").get("results") or []
-            )
-            for child in existing_children:
-                try:
-                    self.notion._request("DELETE", f"/blocks/{child['id']}")
-                except Exception:  # noqa: BLE001
-                    pass
+            # Never wipe an existing console page. Missing local state is recovered from live children.
             return updated["id"], updated.get("url", ""), "root_page"
 
         # Attempt 1: workspace root page
@@ -332,15 +711,61 @@ class NotionConsoleService:
         """Ensure the dedicated 'My OmniPosting' Notion page, fixed editor console, and archive DB exist."""
         state = self.notion._load_state()
         console_state = state.get("my_omniposting") or {}
-        if (
-            console_state.get("console_page_id")
-            and console_state.get("status_box_id")
-            and self._page_is_alive(console_state["console_page_id"])[0]
-            and self._block_is_alive(console_state["status_box_id"])
-        ):
+        cached_db_alive = False
+        if console_state.get("console_database_id"):
+            cached_db_alive, cached_ds = self.notion._verify_existing_database(str(console_state["console_database_id"]))
+            if cached_db_alive and cached_ds and not console_state.get("console_data_source_id"):
+                console_state["console_data_source_id"] = cached_ds
+        page_alive = bool(console_state.get("console_page_id")) and self._page_is_alive(console_state["console_page_id"])[0]
+        status_alive = self._block_is_alive(str(console_state.get("status_box_id") or ""))
+        duplicate_layouts = False
+        if page_alive:
+            duplicate_layouts = len(self._discover_console_layouts(self._list_block_children(console_state["console_page_id"]))) > 1
+        if page_alive and status_alive and cached_db_alive and not duplicate_layouts:
+            self._refresh_console_menu_links(console_state)
             return console_state
 
+        candidate_page_id = (
+            str(console_state.get("console_page_id") or "").strip()
+            or (self.settings.notion_console_page_id or "").strip()
+        )
+        if candidate_page_id:
+            recovered = self._recover_console_state_from_page(
+                candidate_page_id,
+                page_url=str(console_state.get("console_page_url") or ""),
+                parent_mode=str(console_state.get("parent_mode") or "root_page"),
+                cached_state=console_state or None,
+            )
+            if recovered:
+                if not recovered.get("console_database_id"):
+                    db_id, ds_id = self._create_console_inline_database(candidate_page_id)
+                    recovered["console_database_id"] = db_id
+                    recovered["console_data_source_id"] = ds_id
+                state["my_omniposting"] = recovered
+                self.notion._save_state(state)
+                return recovered
+
         console_page_id, console_page_url, parent_mode = self._create_dedicated_console_page()
+        existing_children = self._list_block_children(console_page_id)
+        if existing_children:
+            recovered = self._recover_console_state_from_page(
+                console_page_id,
+                page_url=console_page_url,
+                parent_mode=parent_mode,
+                cached_state=console_state or None,
+            )
+            if recovered:
+                if not recovered.get("console_database_id"):
+                    db_id, ds_id = self._create_console_inline_database(console_page_id)
+                    recovered["console_database_id"] = db_id
+                    recovered["console_data_source_id"] = ds_id
+                state["my_omniposting"] = recovered
+                self.notion._save_state(state)
+                return recovered
+            logger.warning(
+                "Console page %s already has content that could not be mapped; appending a fresh editor layout.",
+                console_page_id,
+            )
         now_str = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
 
         console_blocks: list[dict[str, Any]] = [
@@ -906,13 +1331,114 @@ class NotionConsoleService:
         )
         return draft_record
 
-    def list_saved_drafts(self) -> list[dict[str, Any]]:
+    def _read_local_drafts(self) -> list[dict[str, Any]]:
         if not CONSOLE_DRAFTS_PATH.exists():
             return []
         try:
-            return json.loads(CONSOLE_DRAFTS_PATH.read_text(encoding="utf-8"))
+            payload = json.loads(CONSOLE_DRAFTS_PATH.read_text(encoding="utf-8"))
+            return payload if isinstance(payload, list) else []
         except Exception:  # noqa: BLE001
             return []
+
+    def _page_plain_markdown(self, page_id: str) -> str:
+        lines: list[str] = []
+        for child in self._list_block_children(page_id):
+            btype = str(child.get("type") or "")
+            if btype in {"callout", "image", "divider"}:
+                continue
+            text = self._block_plain_text(child).strip()
+            if not text:
+                continue
+            if btype == "heading_1":
+                lines.append(f"# {text}")
+            elif btype in {"heading_2", "heading_3"}:
+                lines.append(f"## {text}")
+            elif btype == "bulleted_list_item":
+                lines.append(f"- {text}")
+            else:
+                lines.append(text)
+        return "\n\n".join(lines).strip()
+
+    def _list_drafts_from_notion(self) -> list[dict[str, Any]]:
+        """Rebuild draft cards from Notion archive rows when the local draft file is empty."""
+        cstate = self.ensure_console_layout()
+        ds_id = cstate.get("console_data_source_id")
+        if not ds_id:
+            return []
+        try:
+            query = self.notion._request(
+                "POST",
+                f"/data_sources/{ds_id}/query",
+                json_body={
+                    "page_size": 30,
+                    "filter": {"property": "발행상태", "select": {"equals": "임시저장"}},
+                    "sorts": [{"property": "생성일시", "direction": "descending"}],
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Notion draft recovery query skipped: %s", exc)
+            return []
+
+        grouped: dict[str, dict[str, Any]] = {}
+        for stub in query.get("results") or []:
+            props = stub.get("properties") or {}
+            topic = "".join(t.get("plain_text", "") for t in (props.get("주제") or {}).get("rich_text", []))
+            title = "".join(t.get("plain_text", "") for t in (props.get("제목") or {}).get("title", []))
+            platform = ((props.get("플랫폼") or {}).get("select") or {}).get("name", "")
+            created = ((props.get("생성일시") or {}).get("date") or {}).get("start") or ""
+            group_key = f"{topic}|{created[:16]}"
+            draft = grouped.setdefault(
+                group_key,
+                {
+                    "draft_id": stub["id"].replace("-", "")[:10],
+                    "saved_at": created[:16].replace("T", " "),
+                    "topic": topic or title,
+                    "user_notes": "",
+                    "blog_title": "",
+                    "blog_body": "",
+                    "instagram_text": "",
+                    "telegraph_title": "",
+                    "telegraph_text": "",
+                    "draft_image_path": "",
+                    "notion_row_ids": {},
+                },
+            )
+            body = self._page_plain_markdown(stub["id"])
+            if platform == "구글 블로그":
+                draft["notion_row_ids"]["blog"] = stub["id"]
+                draft["draft_id"] = stub["id"].replace("-", "")[:10]
+                lines = [ln for ln in body.splitlines() if ln.strip()]
+                if lines and lines[0].startswith("# "):
+                    draft["blog_title"] = lines[0][2:].strip()
+                    draft["blog_body"] = "\n".join(lines[1:]).strip()
+                else:
+                    draft["blog_title"] = title.replace("[구글 블로그 | 에디터작성] ", "")
+                    draft["blog_body"] = body
+            elif platform == "인스타그램":
+                draft["notion_row_ids"]["instagram"] = stub["id"]
+                draft["instagram_text"] = body
+            elif platform == "Telegra.ph":
+                draft["notion_row_ids"]["telegraph"] = stub["id"]
+                lines = [ln for ln in body.splitlines() if ln.strip()]
+                if lines and lines[0].startswith("# "):
+                    draft["telegraph_title"] = lines[0][2:].strip()
+                    draft["telegraph_text"] = " ".join(lines[1:]).strip()
+                else:
+                    draft["telegraph_title"] = title.replace("[Telegra.ph | 에디터작성] ", "")
+                    draft["telegraph_text"] = body
+        drafts = list(grouped.values())
+        if drafts:
+            try:
+                CONSOLE_DRAFTS_PATH.write_text(json.dumps(drafts[:30], ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:  # noqa: BLE001
+                pass
+        return drafts
+
+    def list_saved_drafts(self) -> list[dict[str, Any]]:
+        local_drafts = self._read_local_drafts()
+        if local_drafts:
+            return local_drafts
+        return self._list_drafts_from_notion()
 
     def load_draft_into_console(self, draft_id: str) -> dict[str, Any]:
         """Restore a previously saved draft back into the top Notion fixed editor console."""
@@ -931,13 +1457,16 @@ class NotionConsoleService:
         draft_img = Path(target.get("draft_image_path") or "")
         if not draft_img.exists():
             draft_img = OUTPUT_DIR / "대표이미지.png"
-        shutil.copyfile(draft_img, CONSOLE_HERO_PATH)
-        _, notion_png, _, _ = optimize_png_bytes(CONSOLE_HERO_PATH.read_bytes())
-        upload_id = self.notion.upload_image_direct(notion_png, filename="draft_hero.png")
-        inserted_img = self._replace_box_children(
-            cstate["image_box_id"],
-            [_image_upload_block(upload_id, caption=f"불러온 임시저장 대표 이미지 · 주제: {target['topic']}")],
-        )
+        if draft_img.exists():
+            shutil.copyfile(draft_img, CONSOLE_HERO_PATH)
+            _, notion_png, _, _ = optimize_png_bytes(CONSOLE_HERO_PATH.read_bytes())
+            upload_id = self.notion.upload_image_direct(notion_png, filename="draft_hero.png")
+            inserted_img = self._replace_box_children(
+                cstate["image_box_id"],
+                [_image_upload_block(upload_id, caption=f"불러온 임시저장 대표 이미지 · 주제: {target['topic']}")],
+            )
+        else:
+            inserted_img = []
 
         blog_blocks: list[dict[str, Any]] = []
         if target.get("blog_title"):
@@ -1484,6 +2013,9 @@ class NotionConsoleService:
         cstate = self.ensure_console_layout()
         ds_id = cstate.get("console_data_source_id")
         if not ds_id:
+            recovered_main = self.notion.recover_existing_archive_state()
+            ds_id = recovered_main.get("data_source_id")
+        if not ds_id:
             return []
         try:
             q = self.notion._request(
@@ -1494,6 +2026,18 @@ class NotionConsoleService:
                     "sorts": [{"property": "생성일시", "direction": "descending"}],
                 },
             )
+            if not (q.get("results") or []):
+                recovered_main = self.notion.recover_existing_archive_state()
+                fallback_ds = recovered_main.get("data_source_id")
+                if fallback_ds and fallback_ds != ds_id:
+                    q = self.notion._request(
+                        "POST",
+                        f"/data_sources/{fallback_ds}/query",
+                        json_body={
+                            "page_size": min(limit, 30),
+                            "sorts": [{"property": "생성일시", "direction": "descending"}],
+                        },
+                    )
             stubs = q.get("results") or []
             items: list[dict[str, Any]] = []
             for stub in stubs[:limit]:
@@ -1523,5 +2067,5 @@ class NotionConsoleService:
                 )
             return items
         except Exception as exc:  # noqa: BLE001
-            logger.debug("History query skipped: %s", exc)
+            logger.warning("History query skipped: %s", exc)
             return []
