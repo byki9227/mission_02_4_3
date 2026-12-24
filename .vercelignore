@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.notion_state.json
+.notion_console_drafts.json
+.notion_console_hero.png
+.gemini_model_state.json
+.vercel/

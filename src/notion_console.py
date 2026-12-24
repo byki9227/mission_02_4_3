@@ -21,7 +21,7 @@ from typing import Any
 
 import requests
 
-from src.config import BASE_DIR, NOTION_STATE_PATH, OUTPUT_DIR, Settings
+from src.config import NOTION_STATE_PATH, OUTPUT_DIR, RUNTIME_DIR, Settings
 from src.gemini_service import (
     GeminiContentService,
     enforce_telegraph_hard_limit,
@@ -43,8 +43,8 @@ from src.publishers import PublishManager, PublishRequest
 logger = logging.getLogger(__name__)
 
 KST = timezone(timedelta(hours=9))
-CONSOLE_HERO_PATH = BASE_DIR / ".notion_console_hero.png"
-CONSOLE_DRAFTS_PATH = BASE_DIR / ".notion_console_drafts.json"
+CONSOLE_HERO_PATH = RUNTIME_DIR / ".notion_console_hero.png"
+CONSOLE_DRAFTS_PATH = RUNTIME_DIR / ".notion_console_drafts.json"
 
 CONSOLE_PAGE_TITLE = "My OmniPosting"
 CONSOLE_DB_TITLE = "My OmniPosting — 데일리 발행 & 임시저장 아카이브"
@@ -875,7 +875,7 @@ class NotionConsoleService:
         )
 
         draft_id = (state.get("my_omniposting") or {}).get("active_draft_id") or uuid.uuid4().hex[:10]
-        draft_img_path = BASE_DIR / f".notion_console_draft_{draft_id}.png"
+        draft_img_path = RUNTIME_DIR / f".notion_console_draft_{draft_id}.png"
         shutil.copyfile(image_file, draft_img_path)
 
         drafts = self.list_saved_drafts()
@@ -1331,7 +1331,7 @@ class NotionConsoleService:
             )
 
         draft_id = active_draft_id or uuid.uuid4().hex[:10]
-        draft_img_path = BASE_DIR / f".notion_console_draft_{draft_id}.png"
+        draft_img_path = RUNTIME_DIR / f".notion_console_draft_{draft_id}.png"
         shutil.copyfile(img_file, draft_img_path)
 
         drafts = [d for d in self.list_saved_drafts() if d.get("draft_id") != draft_id]

@@ -1683,6 +1683,18 @@
         if (!res.ok) {
           throw new Error(payload.detail || '실행 요청 실패');
         }
+        if (payload.status === 'completed' && payload.result) {
+          document.getElementById('progressFill').style.width = '100%';
+          document.getElementById('progressPercent').textContent = '100%';
+          document.getElementById('progressLabel').textContent = '✅ 생성 · Notion 적재 · 자동 발행 완료!';
+          runBtn.disabled = false;
+          loadConfigAndPublisherStatus();
+          populateStudioFromPipelineResult(payload.result);
+          return;
+        }
+        if (payload.status === 'failed') {
+          throw new Error(payload.error || '실행 실패');
+        }
         pollJob(payload.job_id);
       } catch (err) {
         document.getElementById('logConsole').textContent = '❌ ' + err.message;

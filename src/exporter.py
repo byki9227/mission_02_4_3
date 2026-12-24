@@ -7,7 +7,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any
 
-from src.config import APP_NAME, BASE_DIR, OUTPUT_DIR, Settings
+from src.config import APP_NAME, OUTPUT_DIR, RUNTIME_DIR, Settings
 from src.gemini_service import GeneratedImageResult, PlatformBundle
 
 KST = timezone(timedelta(hours=9))
@@ -30,7 +30,7 @@ def export_deliverables(
     ab_bundles: tuple[PlatformBundle, PlatformBundle] | None = None,
     notion_result: dict[str, Any] | None = None,
     output_dir: Path = OUTPUT_DIR,
-    base_dir: Path = BASE_DIR,
+    base_dir: Path = RUNTIME_DIR,
 ) -> dict[str, str]:
     """Write all local deliverables and masked workflow definition JSON. Returns saved file paths."""
     output_dir.mkdir(parents=True, exist_ok=True)

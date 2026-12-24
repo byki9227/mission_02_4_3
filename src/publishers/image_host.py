@@ -16,7 +16,7 @@ from typing import Any
 import requests
 from PIL import Image
 
-from src.config import BASE_DIR, Settings
+from src.config import BASE_DIR, RUNTIME_DIR, Settings
 
 IG_MIN_ASPECT_RATIO = 0.8
 IG_MAX_ASPECT_RATIO = 1.91
@@ -48,7 +48,9 @@ def resolve_image_path(raw_path: str | Path | None) -> Path:
         raise FileNotFoundError("Image path is empty.")
     candidate = Path(raw_path)
     if not candidate.is_absolute():
-        candidate = (BASE_DIR / candidate).resolve()
+        runtime_candidate = (RUNTIME_DIR / candidate).resolve()
+        bundled_candidate = (BASE_DIR / candidate).resolve()
+        candidate = runtime_candidate if runtime_candidate.exists() else bundled_candidate
     if not candidate.exists():
         raise FileNotFoundError(f"Image file not found: {candidate}")
     return candidate

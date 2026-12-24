@@ -21,10 +21,12 @@ from src.config import (
     APP_DESCRIPTION,
     APP_NAME,
     DEFAULT_TOPIC,
+    IS_VERCEL,
     NOTION_STATE_PATH,
     OUTPUT_DIR,
     TEMPLATES_DIR,
     VERIFIED_TEXT_MODELS,
+    ensure_runtime_storage,
     load_settings,
 )
 from src.notion_console import CONSOLE_HERO_PATH, NotionConsoleService
@@ -46,6 +48,7 @@ app = FastAPI(
 
 _JOBS: dict[str, dict[str, Any]] = {}
 _JOBS_LOCK = threading.Lock()
+ensure_runtime_storage()
 
 
 class PipelineRunRequest(BaseModel):
@@ -351,6 +354,18 @@ def trigger_pipeline(request: PipelineRunRequest) -> dict[str, Any]:
     }
     with _JOBS_LOCK:
         _JOBS[job_id] = job_state
+
+    if IS_VERCEL:
+        # Serverless hosts freeze background threads after the response is sent.
+        _execute_pipeline_job(job_id, request.topic.strip(), request.enable_ab_test, request.auto_publish)
+        with _JOBS_LOCK:
+            finished = dict(_JOBS[job_id])
+        return {
+            "job_id": job_id,
+            "status": finished.get("status", "failed"),
+            "result": finished.get("result"),
+            "error": finished.get("error"),
+        }
 
     worker = threading.Thread(
         target=_execute_pipeline_job,

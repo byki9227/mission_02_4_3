@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 import markdown
 import requests
 
-from src.config import Settings, upsert_env_variables
+from src.config import Settings, get_blogger_redirect_uri, upsert_env_variables
 from src.publishers.base import BasePublisher, PublishRequest, PublishResult
 from src.publishers.image_host import PublicImageHost
 
@@ -32,8 +32,9 @@ def render_markdown_to_html(md_text: str) -> str:
     )
 
 
-def build_blogger_oauth_authorize_url(client_id: str, redirect_uri: str = DEFAULT_REDIRECT_URI) -> str:
+def build_blogger_oauth_authorize_url(client_id: str, redirect_uri: str | None = None) -> str:
     """Build 1-click Google OAuth 2.0 consent URL requesting offline refresh_token for Blogger API v3."""
+    redirect_uri = redirect_uri or get_blogger_redirect_uri()
     params = {
         "client_id": client_id.strip(),
         "redirect_uri": redirect_uri,
@@ -50,10 +51,11 @@ def exchange_blogger_auth_code(
     client_id: str,
     client_secret: str,
     code: str,
-    redirect_uri: str = DEFAULT_REDIRECT_URI,
+    redirect_uri: str | None = None,
     session: requests.Session | None = None,
 ) -> dict[str, str]:
     """Exchange OAuth authorization code for permanent refresh_token and auto-discover primary Blogger blogId."""
+    redirect_uri = redirect_uri or get_blogger_redirect_uri()
     http = session or requests.Session()
     token_resp = http.post(
         GOOGLE_OAUTH_TOKEN_URL,

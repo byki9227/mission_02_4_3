@@ -12,11 +12,14 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+IS_VERCEL = bool(os.getenv("VERCEL"))
+RUNTIME_DIR = Path("/tmp/omnipost") if IS_VERCEL else BASE_DIR
 ENV_PATH = BASE_DIR / ".env"
-OUTPUT_DIR = BASE_DIR / "결과물"
+OUTPUT_DIR = RUNTIME_DIR / "결과물"
 TEMPLATES_DIR = BASE_DIR / "templates"
-NOTION_STATE_PATH = BASE_DIR / ".notion_state.json"
-MODEL_STATE_PATH = BASE_DIR / ".gemini_model_state.json"
+NOTION_STATE_PATH = RUNTIME_DIR / ".notion_state.json"
+MODEL_STATE_PATH = RUNTIME_DIR / ".gemini_model_state.json"
+BUNDLED_OUTPUT_DIR = BASE_DIR / "결과물"
 
 APP_NAME = "OmniPost"
 APP_DESCRIPTION = "AI Multi-Channel Social & Blog Content Generator & Auto-Publisher (Instagram · Google Blogger · Telegra.ph)"
@@ -66,6 +69,10 @@ def normalize_notion_id(raw_value: str) -> str:
 
 def upsert_env_variables(updates: dict[str, str], env_path: Path = ENV_PATH) -> None:
     """Safely update or append key=value pairs inside .env while preserving comments and other keys."""
+    for key, value in updates.items():
+        os.environ[key] = value
+    if IS_VERCEL:
+        return
     existing = env_path.read_text(encoding="utf-8") if env_path.exists() else ""
     for key, value in updates.items():
         pattern = re.compile(rf"(?m)^{re.escape(key)}=.*$")
@@ -74,6 +81,40 @@ def upsert_env_variables(updates: dict[str, str], env_path: Path = ENV_PATH) -> 
         else:
             existing = existing.rstrip() + f"\n{key}={value}\n"
     env_path.write_text(existing, encoding="utf-8")
+
+
+def ensure_runtime_storage() -> None:
+    """Create writable runtime folders and seed bundled deliverables on read-only hosts such as Vercel."""
+    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    if not IS_VERCEL or not BUNDLED_OUTPUT_DIR.exists():
+        return
+    for item in BUNDLED_OUTPUT_DIR.iterdir():
+        dest = OUTPUT_DIR / item.name
+        if dest.exists():
+            continue
+        dest.write_bytes(item.read_bytes())
+
+
+def get_public_base_url() -> str:
+    """Return the public site origin used for OAuth callbacks and absolute links."""
+    explicit = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+    if explicit:
+        return explicit
+    vercel_url = os.getenv("VERCEL_URL", "").strip().rstrip("/")
+    if vercel_url:
+        if vercel_url.startswith("http://") or vercel_url.startswith("https://"):
+            return vercel_url
+        return f"https://{vercel_url}"
+    return "http://127.0.0.1:8000"
+
+
+def get_blogger_redirect_uri() -> str:
+    """Resolve Google Blogger OAuth redirect URI for local or Vercel hosting."""
+    explicit = os.getenv("BLOGGER_REDIRECT_URI", "").strip()
+    if explicit:
+        return explicit
+    return f"{get_public_base_url()}/api/blogger/oauth/callback"
 
 
 def load_last_successful_model(state_path: Path = MODEL_STATE_PATH) -> str | None:

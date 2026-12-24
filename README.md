@@ -102,6 +102,29 @@ uvicorn src.web_app:app --reload
 
 ---
 
+## ☁️ Vercel 배포 준비
+
+이 저장소는 Vercel Python FastAPI 프리셋으로 배포할 수 있게 맞춰 두었습니다.
+
+1. [Vercel New Project](https://vercel.com/new)에서 GitHub 저장소 `byki9227/mission_02_4_3`을 Import 합니다.
+2. Framework Preset은 **FastAPI**, Root Directory는 저장소 루트를 유지합니다.
+3. Environment Variables에 `.env.example`의 실제 값을 등록합니다. `.env` 파일은 업로드하지 않습니다.
+4. Google Blogger를 쓴다면 OAuth 승인된 리디렉션 URI에  
+   `https://<your-project>.vercel.app/api/blogger/oauth/callback` 을 추가하고,  
+   `PUBLIC_BASE_URL=https://<your-project>.vercel.app` 또는 `BLOGGER_REDIRECT_URI`를 함께 넣습니다.
+5. Deploy 후 배포 URL에서 `templates/index.html` 스튜디오가 열리는지 확인합니다.
+
+필수에 가까운 Vercel 환경변수:
+
+- `GEMINI_API_KEY`, `NOTION_API_KEY`, `NOTION_PAGE_ID`
+- 채널 발행 시 `IG_USER_ID`, `IG_ACCESS_TOKEN`, `IMGBB_API_KEY`
+- `BLOGGER_CLIENT_ID`, `BLOGGER_CLIENT_SECRET`, `BLOGGER_REFRESH_TOKEN`, `BLOGGER_BLOG_ID`
+- `TELEGRAPH_ACCESS_TOKEN` (비워 두면 첫 실행 시 발급을 시도합니다)
+
+Vercel에서는 파일 쓰기가 `/tmp/omnipost`로 우회되며, 일괄 파이프라인은 백그라운드 스레드 대신 요청 안에서 완료됩니다.
+
+---
+
 ## ✅ 과제 요구사항 및 평가 체크리스트
 
 - [x] **1. 입력 및 트리거:** FastAPI 반응형 웹 스튜디오(`http://127.0.0.1:8000`) 주제 입력 및 즉시 실행 트리거
