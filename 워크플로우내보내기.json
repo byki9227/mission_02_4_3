@@ -1,0 +1,76 @@
+{
+  "app_name": "OmniPost",
+  "workflow_name": "OmniPost — AI Multi-Channel Content Automation & 3-Channel Public Publisher",
+  "version": "3.2.0",
+  "exported_at": "2026-12-24 17:23:06 KST",
+  "security_notice": "All API keys, integration tokens, and OAuth secrets are masked.",
+  "channels": [
+    "Instagram (Meta Graph v21)",
+    "Google Blogger (Blogger API v3)",
+    "Telegra.ph (Instant Briefing API)"
+  ],
+  "credentials_config": {
+    "GEMINI_API_KEY": "***MASKED***",
+    "NOTION_API_KEY": "***MASKED***",
+    "IG_ACCESS_TOKEN": "***MASKED***",
+    "BLOGGER_REFRESH_TOKEN": "***MASKED***",
+    "TELEGRAPH_ACCESS_TOKEN": "***MASKED***",
+    "IMGBB_API_KEY": "***MASKED***"
+  },
+  "models": {
+    "configured_text_model": "gemini-3.5-flash-lite",
+    "active_text_model": "gemini-3.5-flash",
+    "configured_image_model": "gemini-3.1-flash-image",
+    "active_image_model": "gemini-3.1-flash-image (nano-banana-cached)",
+    "image_aspect_ratio": "16:9"
+  },
+  "notion_integration": {
+    "configured_api_version": "2026-12-01",
+    "active_api_version": "2026-12-01",
+    "direct_file_upload_mode": "single_part (<=4MB Pillow optimized PNG)",
+    "inline_database_enabled": true,
+    "rows_synced_in_last_run": 9
+  },
+  "validation_rules": {
+    "instagram": {
+      "caption_char_range_with_spaces": [
+        200,
+        350
+      ],
+      "hashtag_count_range": [
+        8,
+        12
+      ],
+      "target_hashtags": 10,
+      "require_line_breaks": true
+    },
+    "blog": {
+      "platform": "Google Blogger",
+      "min_body_chars_without_spaces": 500,
+      "recommended_body_chars_without_spaces": [
+        800,
+        1200
+      ],
+      "min_h2_subheadings": 3
+    },
+    "telegraph": {
+      "platform": "Telegra.ph",
+      "max_total_chars_with_spaces": 280,
+      "hashtag_count_range": [
+        2,
+        3
+      ],
+      "auto_shorten_retry_on_violation": true
+    }
+  },
+  "latest_run_metrics": {
+    "topic": "2026년 AI 에이전트가 바꾸는 직장인의 하루",
+    "ab_test_enabled": true,
+    "instagram_chars_with_spaces": 254,
+    "instagram_hashtags": 10,
+    "blog_chars_without_spaces": 825,
+    "blog_subheadings": 4,
+    "telegraph_chars_with_spaces": 197,
+    "hero_image_resolution": "1344x756"
+  }
+}

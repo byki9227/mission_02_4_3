@@ -1,0 +1,28 @@
+# Secrets and local state
+.env
+.env.*
+!.env.example
+.notion_state.json
+.notion_console_drafts.json
+.notion_console_hero.png
+.notion_console_draft_*.png
+.gemini_model_state.json
+.x_oauth2_state.json
+
+# Python cache and virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+.pytest_cache/
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Vercel local project link
+.vercel
