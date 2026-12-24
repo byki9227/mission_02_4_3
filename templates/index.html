@@ -5,6 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0b1120" />
   <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="OmniPost" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="msapplication-TileColor" content="#0b1120" />
+  <meta name="msapplication-TileImage" content="/icons/desktop/desktop-icon-256.png" />
+  <meta name="application-name" content="OmniPost" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/desktop/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/icons/desktop/favicon-16.png" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/ios/apple-touch-icon-180.png" />
+  <link rel="apple-touch-icon" sizes="167x167" href="/icons/ios/apple-touch-icon-167.png" />
+  <link rel="apple-touch-icon" sizes="152x152" href="/icons/ios/apple-touch-icon-152.png" />
+  <link rel="apple-touch-icon" sizes="120x120" href="/icons/ios/apple-touch-icon-120.png" />
   <title>OmniPost — AI 멀티채널 소셜 콘텐츠 자동화</title>
   <script>
     (function () {
@@ -73,12 +88,29 @@
       width: 44px;
       height: 44px;
       border-radius: 12px;
-      background: linear-gradient(135deg, rgba(99, 102, 241, 0.25), rgba(16, 185, 129, 0.22));
+      background: #0b1120;
       border: 1px solid rgba(129, 140, 248, 0.45);
       display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
+      overflow: hidden;
+    }
+    .brand-icon img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .install-app-btn {
+      border: 1px solid rgba(129, 140, 248, 0.45);
+      background: rgba(99, 102, 241, 0.18);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
     }
     .title-group h1 {
       margin: 0 0 2px;
@@ -959,11 +991,7 @@
       <div class="header-top">
         <div class="brand-row">
           <span class="brand-icon" aria-hidden="true">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M12 2.5L3.5 18.5H20.5L12 2.5Z" stroke="#818CF8" stroke-width="1.9" stroke-linejoin="round"/>
-              <path d="M12 2.5L12 18.5" stroke="#34D399" stroke-width="1.6" stroke-linecap="round"/>
-              <path d="M18.2 7.5L22 5.5M19.4 11.2L22.5 11.2M18.2 14.9L22 16.9" stroke="#38BDF8" stroke-width="1.7" stroke-linecap="round"/>
-            </svg>
+            <img src="/icons/android/android-launcher-96.png" alt="" width="44" height="44" />
           </span>
           <div class="title-group">
             <h1>OmniPost <span class="brand-tag">OSMU HUB</span></h1>
@@ -971,6 +999,7 @@
           </div>
         </div>
         <div class="header-status-group">
+          <button type="button" id="installAppBtn" class="install-app-btn hidden">앱 설치</button>
           <span id="layoutModeBadge" class="layout-badge" title="화면 크기·방향에 따라 자동 전환됩니다">🖥️ 데스크톱 모드</span>
           <div id="envStatusPill" class="status-pill">Gemini 모델 확인 중...</div>
         </div>
@@ -2652,6 +2681,32 @@
     applyLayoutMode();
     updateDeskCounters();
     syncAllChannelChips();
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch((err) => console.error(err));
+      });
+    }
+
+    let deferredInstallPrompt = null;
+    const installAppBtn = document.getElementById('installAppBtn');
+    const isStandaloneApp = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    window.addEventListener('beforeinstallprompt', (event) => {
+      event.preventDefault();
+      deferredInstallPrompt = event;
+      if (!isStandaloneApp) installAppBtn.classList.remove('hidden');
+    });
+    installAppBtn.addEventListener('click', async () => {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      installAppBtn.classList.add('hidden');
+    });
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      installAppBtn.classList.add('hidden');
+    });
   </script>
 </body>
 </html>

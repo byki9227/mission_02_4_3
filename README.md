@@ -65,9 +65,18 @@
 │       └── manager.py             # asyncio 3채널 병렬 발행 및 Notion 발행상태/발행URL 콜백 매니저
 ├── templates/
 │   └── index.html                 # OmniPost 반응형 웹 트리거 & 원클릭 자동 발행 스튜디오 UI
+├── icons/
+│   ├── android/                   # Android 홈 화면·maskable 설치 아이콘
+│   ├── ios/                       # iOS apple-touch-icon
+│   ├── desktop/                   # 데스크톱 favicon · PWA 아이콘
+│   └── master/                    # 1024px 원본 아이콘
+├── static/
+│   ├── manifest.webmanifest       # Android · iOS · 데스크톱 설치 매니페스트
+│   └── sw.js                      # 앱 설치용 서비스 워커
 ├── scripts/
 │   ├── run_prompt_experiment.py   # v1→v2→v3 프롬프트 실측 비교 및 프롬프트템플릿.md 자동 생성
 │   ├── generate_diagram.py        # 한글 폰트 자동 탐색 기반 워크플로우구조.png 렌더링
+│   ├── generate_install_icons.py  # Android · iOS · 데스크톱 설치 아이콘 생성
 │   └── security_check.py          # 전 채널 API 키·토큰·이메일·민감 경로 노출 여부 전수 검사 스크립트
 ├── tests/
 │   ├── test_validators.py         # 채널별 글자 수·해시태그·소제목 검증 및 Gemini 순차 폴백 유닛 테스트
@@ -123,6 +132,7 @@ uvicorn src.web_app:app --reload
 - `TELEGRAPH_ACCESS_TOKEN` (비워 두면 첫 실행 시 발급을 시도합니다)
 
 웹 스튜디오에는 **오늘의 AI 주제 3선**(선택 또는 직접 작성 후 3채널 배포)과 **배포 완료 목록** 메뉴가 있습니다.  
+앱 설치 시 `icons/android`, `icons/ios`, `icons/desktop`의 아이콘이 사용되며, Chrome·Edge에서는 설치 가능할 때 상단 **앱 설치** 버튼이 나타납니다. iOS는 Safari의 **홈 화면에 추가**로 같은 아이콘이 적용됩니다.  
 Google Blogger API 쓰기는 하루 1회 확인하고, 실패하면 1시간 간격으로 최대 3회 재시도한 뒤 다음 날 다시 확인합니다. 72시간 이상 계속 막히면 `Google Blogger: 연결됨 ✅` 위에 말풍선이 나타나며, 클릭하면 숨긴 뒤 같은 재시도를 다시 시작합니다.
 
 Vercel에서는 파일 쓰기가 `/tmp/omnipost`로 우회되며, 일괄 파이프라인은 백그라운드 스레드 대신 요청 안에서 완료됩니다.  

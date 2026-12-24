@@ -21,9 +21,11 @@ from src.config import (
     APP_DESCRIPTION,
     APP_NAME,
     DEFAULT_TOPIC,
+    ICONS_DIR,
     IS_VERCEL,
     NOTION_STATE_PATH,
     OUTPUT_DIR,
+    STATIC_DIR,
     TEMPLATES_DIR,
     VERIFIED_TEXT_MODELS,
     ensure_runtime_storage,
@@ -54,7 +56,30 @@ app = FastAPI(
 
 _JOBS: dict[str, dict[str, Any]] = {}
 _JOBS_LOCK = threading.Lock()
+_ICON_MEDIA_TYPES = {
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".svg": "image/svg+xml",
+    ".webmanifest": "application/manifest+json",
+    ".json": "application/manifest+json",
+    ".js": "application/javascript",
+}
 ensure_runtime_storage()
+
+
+def _safe_child_file(root: Path, relative: str) -> Path:
+    target = (root / relative).resolve()
+    if root.resolve() not in target.parents and target != root.resolve():
+        raise HTTPException(status_code=404, detail="File not found")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return target
+
+
+def _file_response(path: Path, media_type: str, cache: str = "public, max-age=86400") -> FileResponse:
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(path, media_type=media_type, headers={"Cache-Control": cache})
 
 
 @app.on_event("startup")
@@ -111,6 +136,49 @@ def serve_index() -> HTMLResponse:
     if not index_file.exists():
         raise HTTPException(status_code=500, detail="templates/index.html not found")
     return HTMLResponse(content=index_file.read_text(encoding="utf-8"))
+
+
+@app.get("/manifest.webmanifest")
+@app.get("/manifest.json")
+def serve_web_manifest() -> FileResponse:
+    """Serve the PWA manifest used by Android, iOS, and desktop install prompts."""
+    return _file_response(STATIC_DIR / "manifest.webmanifest", "application/manifest+json", "no-cache")
+
+
+@app.get("/sw.js")
+def serve_service_worker() -> FileResponse:
+    """Serve the install service worker from the site root so it can control the whole app."""
+    path = STATIC_DIR / "sw.js"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Service worker not found")
+    return FileResponse(
+        path,
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+    )
+
+
+@app.get("/favicon.ico")
+def serve_favicon() -> FileResponse:
+    """Serve the desktop browser tab and shortcut icon."""
+    return _file_response(ICONS_DIR / "desktop" / "favicon.ico", "image/x-icon")
+
+
+@app.get("/apple-touch-icon.png")
+@app.get("/apple-touch-icon-precomposed.png")
+def serve_apple_touch_icon() -> FileResponse:
+    """Serve the default iOS home-screen icon."""
+    return _file_response(ICONS_DIR / "ios" / "apple-touch-icon.png", "image/png")
+
+
+@app.get("/icons/{platform}/{filename}")
+def serve_install_icon(platform: str, filename: str) -> FileResponse:
+    """Serve generated install icons for Android, iOS, and desktop."""
+    if platform not in {"android", "ios", "desktop", "master"}:
+        raise HTTPException(status_code=404, detail="Icon set not found")
+    path = _safe_child_file(ICONS_DIR / platform, filename)
+    media_type = _ICON_MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
+    return _file_response(path, media_type)
 
 
 @app.get("/api/config-status")
@@ -779,6 +847,10 @@ def serve_notion_console_bridge_ui(action: str = Query(default="generate")) -> H
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b1120">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <title>OmniPost — Notion 메뉴 실행 브리지</title>
   <style>
     * {{ box-sizing: border-box; }}
