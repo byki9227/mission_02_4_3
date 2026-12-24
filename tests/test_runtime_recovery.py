@@ -10,6 +10,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from src.config import Settings, get_blogger_redirect_uri, get_public_base_url
 from src.notion_console import CONSOLE_DB_TITLE, NotionConsoleService
+from src.notion_service import NotionService
 
 
 def _clear_url_env(monkeypatch) -> None:
@@ -109,3 +110,25 @@ def test_console_service_defaults_to_public_base_url(monkeypatch) -> None:
     )
     live = NotionConsoleService(real_settings)
     assert live.base_url == "https://omnipost-wheat.vercel.app"
+
+
+def test_verify_existing_database_keeps_stored_id_on_rate_limit(monkeypatch) -> None:
+    settings = Settings(
+        gemini_api_key="dummy",
+        gemini_text_model="gemini-3.5-flash-lite",
+        gemini_text_fallback_models=(),
+        gemini_image_model="gemini-3.1-flash-image",
+        gemini_image_fallback_model="gemini-2.5-flash-image",
+        notion_api_key="dummy",
+        notion_page_id="1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d",
+        notion_version="2026-12-01",
+    )
+    svc = NotionService(settings)
+
+    def _raise_rate_limit(*_args, **_kwargs):
+        raise RuntimeError("Notion API GET /databases/abc failed (429): rate_limited")
+
+    monkeypatch.setattr(svc, "_request", _raise_rate_limit)
+    alive, ds_id = svc._verify_existing_database("abc")
+    assert alive is True
+    assert ds_id is None

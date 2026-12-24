@@ -174,6 +174,44 @@ class BlogPublisher(BasePublisher):
         upsert_env_variables({"BLOGGER_BLOG_ID": blog_id})
         return blog_id
 
+    def probe_write_access(self) -> tuple[bool, str]:
+        """Create and delete a draft post to verify Blogger API write permission."""
+        configured, missing = self.check_credentials()
+        if not configured:
+            return False, f"Google Blogger credentials missing: {', '.join(missing)}"
+        try:
+            access_token = self._fetch_access_token()
+            blog_id = self._resolve_blog_id(access_token)
+            post_resp = self.session.post(
+                f"{BLOGGER_API_BASE}/blogs/{blog_id}/posts/",
+                params={"isDraft": "true"},
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "kind": "blogger#post",
+                    "blog": {"id": blog_id},
+                    "title": "OmniPost write-health probe",
+                    "content": "<p>OmniPost Blogger API write health probe</p>",
+                },
+                timeout=35,
+            )
+            if post_resp.status_code >= 400:
+                return False, f"Google Blogger write probe failed ({post_resp.status_code}): {post_resp.text[:220]}"
+            post_id = str((post_resp.json() or {}).get("id") or "")
+            if post_id:
+                delete_resp = self.session.delete(
+                    f"{BLOGGER_API_BASE}/blogs/{blog_id}/posts/{post_id}",
+                    headers={"Authorization": f"Bearer {access_token}"},
+                    timeout=25,
+                )
+                if delete_resp.status_code >= 400:
+                    return True, "write_ok_delete_skipped"
+            return True, "write_ok"
+        except Exception as exc:  # noqa: BLE001
+            return False, str(exc)
+
     def publish(self, request: PublishRequest) -> PublishResult:
         started = time.perf_counter()
         configured, missing = self.check_credentials()

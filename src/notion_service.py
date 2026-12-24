@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any
@@ -181,15 +182,30 @@ class NotionService:
     ) -> dict[str, Any]:
         url = f"{NOTION_API_BASE}{path}"
         is_json = files is None
-        resp = self.session.request(
-            method=method,
-            url=url,
-            headers=self._headers(json_content=is_json),
-            json=json_body if is_json else None,
-            files=files,
-            data=data,
-            timeout=45,
-        )
+
+        def _send() -> requests.Response:
+            return self.session.request(
+                method=method,
+                url=url,
+                headers=self._headers(json_content=is_json),
+                json=json_body if is_json else None,
+                files=files,
+                data=data,
+                timeout=45,
+            )
+
+        resp = _send()
+        for attempt in range(2):
+            if resp.status_code != 429:
+                break
+            retry_after = resp.headers.get("Retry-After") or resp.headers.get("retry-after") or "2"
+            try:
+                wait_s = min(max(int(float(retry_after)), 1), 5)
+            except ValueError:
+                wait_s = 2
+            logger.warning("Notion rate limited %s %s; retrying in %ss (attempt %s)", method, path, wait_s, attempt + 1)
+            time.sleep(wait_s)
+            resp = _send()
 
         # If a workspace has not enabled 2026-12-01 yet and returns invalid_version, fall back to 2025-09-03
         if resp.status_code == 400 and allow_version_fallback:
@@ -204,15 +220,7 @@ class NotionService:
                     err_payload.get("message"),
                 )
                 self.active_version = "2025-09-03"
-                resp = self.session.request(
-                    method=method,
-                    url=url,
-                    headers=self._headers(json_content=is_json),
-                    json=json_body if is_json else None,
-                    files=files,
-                    data=data,
-                    timeout=45,
-                )
+                resp = _send()
 
         if resp.status_code >= 400:
             raise RuntimeError(f"Notion API {method} {path} failed ({resp.status_code}): {resp.text}")
@@ -334,6 +342,9 @@ class NotionService:
             ds_id = data_sources[0]["id"] if data_sources else None
             return True, ds_id
         except Exception as exc:  # noqa: BLE001
+            if "429" in str(exc) or "rate_limited" in str(exc):
+                logger.warning("Notion rate limited while verifying database %s; keeping stored id", database_id)
+                return True, None
             logger.warning("Stored Notion database %s is no longer valid: %s", database_id, exc)
             return False, None
 

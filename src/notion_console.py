@@ -45,6 +45,7 @@ logger = logging.getLogger(__name__)
 KST = timezone(timedelta(hours=9))
 CONSOLE_HERO_PATH = RUNTIME_DIR / ".notion_console_hero.png"
 CONSOLE_DRAFTS_PATH = RUNTIME_DIR / ".notion_console_drafts.json"
+PUBLISHED_STORIES_PATH = RUNTIME_DIR / ".published_stories.json"
 
 CONSOLE_PAGE_TITLE = "My OmniPosting"
 CONSOLE_DB_TITLE = "My OmniPosting — 데일리 발행 & 임시저장 아카이브"
@@ -182,7 +183,9 @@ class NotionConsoleService:
         try:
             blk = self.notion._request("GET", f"/blocks/{block_id}")
             return not (blk.get("archived") or blk.get("in_trash"))
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            if "429" in str(exc) or "rate_limited" in str(exc):
+                return True
             return False
 
     def _page_is_alive(self, page_id: str) -> tuple[bool, str]:
@@ -193,7 +196,9 @@ class NotionConsoleService:
             if pg.get("archived") or pg.get("in_trash"):
                 return False, ""
             return True, pg.get("url", "")
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            if "429" in str(exc) or "rate_limited" in str(exc):
+                return True, ""
             return False, ""
 
     def _list_block_children(self, block_id: str) -> list[dict[str, Any]]:
@@ -1603,6 +1608,7 @@ class NotionConsoleService:
         ]
 
         if all_ok and not dry_run:
+            self._record_published_story(topic=topic, results=results, snap=snap)
             # Remove from pending drafts list if it came from a saved draft
             if active_draft_id:
                 remaining = [d for d in self.list_saved_drafts() if d.get("draft_id") != active_draft_id]
@@ -1982,6 +1988,8 @@ class NotionConsoleService:
             if r.success and r.published_url
         ]
 
+        if (not dry_run) and any(r.success for r in results):
+            self._record_published_story(topic=topic, results=results, snap=snap)
         if all_ok and not dry_run:
             if active_draft_id:
                 remaining = [d for d in self.list_saved_drafts() if d.get("draft_id") != active_draft_id]
@@ -2008,7 +2016,92 @@ class NotionConsoleService:
             "results": [r.to_dict() for r in results],
         }
 
-    def list_archive_history(self, limit: int = 15) -> list[dict[str, Any]]:
+    def _read_published_stories(self) -> list[dict[str, Any]]:
+        if not PUBLISHED_STORIES_PATH.exists():
+            return []
+        try:
+            payload = json.loads(PUBLISHED_STORIES_PATH.read_text(encoding="utf-8"))
+            return payload if isinstance(payload, list) else []
+        except Exception:  # noqa: BLE001
+            return []
+
+    def _record_published_story(self, *, topic: str, results: list[Any], snap: dict[str, Any]) -> None:
+        channels: dict[str, Any] = {}
+        for item in results:
+            platform = getattr(item, "platform", "") or ""
+            channels[platform] = {
+                "success": bool(getattr(item, "success", False)),
+                "published_url": getattr(item, "published_url", "") or "",
+                "message": getattr(item, "message", "") or "",
+            }
+        record = {
+            "story_id": uuid.uuid4().hex[:10],
+            "topic": topic,
+            "blog_title": snap.get("blog_title") or topic,
+            "published_at": datetime.now(KST).strftime("%Y-%m-%d %H:%M"),
+            "channels": channels,
+        }
+        stories = [row for row in self._read_published_stories() if row.get("topic") != topic]
+        stories.insert(0, record)
+        try:
+            PUBLISHED_STORIES_PATH.write_text(json.dumps(stories[:60], ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Published story log write skipped: %s", exc)
+
+    def list_published_stories(self, limit: int = 30) -> list[dict[str, Any]]:
+        """Return grouped live-publish records, filling gaps from Notion archive history."""
+        stored = self._read_published_stories()
+        try:
+            history = self.list_archive_history(limit=max(limit * 3, 18), hydrate=True)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Published list fell back to local records: %s", exc)
+            history = []
+        if not history and stored:
+            return stored[:limit]
+        grouped: dict[str, dict[str, Any]] = {}
+        for row in history:
+            if (row.get("status") or "") not in {"발행완료", "미발행"}:
+                continue
+            topic = (row.get("topic") or row.get("title") or "").strip()
+            if not topic:
+                continue
+            story = grouped.setdefault(
+                topic,
+                {
+                    "story_id": topic,
+                    "topic": topic,
+                    "blog_title": row.get("title") or topic,
+                    "published_at": row.get("created_at") or "",
+                    "channels": {},
+                },
+            )
+            platform_key = {
+                "구글 블로그": "blog",
+                "인스타그램": "instagram",
+                "Telegra.ph": "telegraph",
+            }.get(row.get("platform") or "", "")
+            if platform_key:
+                story["channels"][platform_key] = {
+                    "success": (row.get("status") == "발행완료") or bool(row.get("published_url")),
+                    "published_url": row.get("published_url") or "",
+                    "status": row.get("status") or "",
+                    "title": row.get("title") or "",
+                }
+                if row.get("created_at"):
+                    story["published_at"] = row.get("created_at")
+        merged: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for story in stored + list(grouped.values()):
+            key = str(story.get("topic") or "")
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            merged.append(story)
+            if len(merged) >= limit:
+                break
+        return merged
+
+    def list_archive_history(self, limit: int = 15, hydrate: bool = True) -> list[dict[str, Any]]:
         """Query the latest accumulated rows from Notion 'My OmniPosting' Archive Inline DB."""
         cstate = self.ensure_console_layout()
         ds_id = cstate.get("console_data_source_id")
@@ -2043,7 +2136,13 @@ class NotionConsoleService:
             for stub in stubs[:limit]:
                 rid = stub["id"]
                 props = stub.get("properties") or {}
-                if "제목" not in props or "title" not in (props.get("제목") or {}):
+                title_missing = "제목" not in props or "title" not in (props.get("제목") or {})
+                platform_missing = not ((props.get("플랫폼") or {}).get("select") or {}).get("name")
+                created_missing = not ((props.get("생성일시") or {}).get("date") or {}).get("start")
+                topic_missing = not "".join(
+                    t.get("plain_text", "") for t in ((props.get("주제") or {}).get("rich_text") or [])
+                )
+                if hydrate and (title_missing or platform_missing or created_missing or topic_missing):
                     full_pg = self.notion._request("GET", f"/pages/{rid}")
                     props = full_pg.get("properties") or {}
                 title_txt = "".join(t.get("plain_text", "") for t in (props.get("제목") or {}).get("title", []))

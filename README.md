@@ -122,6 +122,9 @@ uvicorn src.web_app:app --reload
 - `BLOGGER_CLIENT_ID`, `BLOGGER_CLIENT_SECRET`, `BLOGGER_REFRESH_TOKEN`, `BLOGGER_BLOG_ID`
 - `TELEGRAPH_ACCESS_TOKEN` (비워 두면 첫 실행 시 발급을 시도합니다)
 
+웹 스튜디오에는 **오늘의 AI 주제 3선**(선택 또는 직접 작성 후 3채널 배포)과 **배포 완료 목록** 메뉴가 있습니다.  
+Google Blogger API 쓰기는 하루 1회 확인하고, 실패하면 1시간 간격으로 최대 3회 재시도한 뒤 다음 날 다시 확인합니다. 72시간 이상 계속 막히면 `Google Blogger: 연결됨 ✅` 위에 말풍선이 나타나며, 클릭하면 숨긴 뒤 같은 재시도를 다시 시작합니다.
+
 Vercel에서는 파일 쓰기가 `/tmp/omnipost`로 우회되며, 일괄 파이프라인은 백그라운드 스레드 대신 요청 안에서 완료됩니다.  
 `.notion_state.json`이 없어도 `NOTION_CONSOLE_PAGE_ID`의 기존 My OmniPosting 페이지·아카이브 DB를 다시 찾아 히스토리와 임시저장을 복구하며, 기존 콘솔 블록을 지우지 않습니다.
 

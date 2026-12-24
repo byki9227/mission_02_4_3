@@ -29,6 +29,12 @@ from src.config import (
     ensure_runtime_storage,
     load_settings,
 )
+from src.blogger_write_health import (
+    dismiss_blogger_write_balloon,
+    start_blogger_write_health_worker,
+    tick_blogger_write_health,
+)
+from src.daily_topics import get_daily_ai_topics
 from src.notion_console import CONSOLE_HERO_PATH, NotionConsoleService
 from src.pipeline import ContentAutomationPipeline
 from src.publishers import (
@@ -49,6 +55,11 @@ app = FastAPI(
 _JOBS: dict[str, dict[str, Any]] = {}
 _JOBS_LOCK = threading.Lock()
 ensure_runtime_storage()
+
+
+@app.on_event("startup")
+def _start_runtime_workers() -> None:
+    start_blogger_write_health_worker()
 
 
 class PipelineRunRequest(BaseModel):
@@ -128,7 +139,27 @@ def get_config_status() -> dict[str, Any]:
 def get_publishers_status() -> dict[str, Any]:
     """Return masked credential status for Instagram, Google Blogger, Telegra.ph, and Image Host."""
     manager = PublishManager(load_settings())
-    return manager.get_status_summary()
+    payload = manager.get_status_summary()
+    payload["blogger_write_health"] = tick_blogger_write_health()
+    return payload
+
+
+@app.get("/api/blogger/write-health")
+def get_blogger_write_health() -> dict[str, Any]:
+    """Return Blogger API write-health status, running a due check when needed."""
+    return tick_blogger_write_health()
+
+
+@app.get("/api/blogger/write-health/tick")
+def tick_blogger_write_health_cron() -> dict[str, Any]:
+    """Cron-friendly alias that advances the Blogger write-health schedule."""
+    return tick_blogger_write_health()
+
+
+@app.post("/api/blogger/write-health/dismiss")
+def dismiss_blogger_write_health_balloon() -> dict[str, Any]:
+    """Hide the 72-hour Blogger write alert and start a fresh hourly retry cycle."""
+    return dismiss_blogger_write_balloon()
 
 
 @app.get("/api/blogger/oauth/start")
@@ -462,6 +493,15 @@ class WebDeskPublishRequest(BaseModel):
     sync_notion: bool = True
 
 
+class DailyTopicPublishRequest(BaseModel):
+    """One-click generate + 3-channel publish from the daily topic menu."""
+
+    topic: str = Field(min_length=2, max_length=200)
+    user_notes: str = ""
+    dry_run: bool = False
+    sync_notion: bool = True
+
+
 @app.get("/api/desk/overview")
 def get_web_desk_overview() -> dict[str, Any]:
     """Return Notion My OmniPosting page URL, saved drafts, and recent Notion archive history."""
@@ -471,8 +511,55 @@ def get_web_desk_overview() -> dict[str, Any]:
         "notion_page_url": svc.get_browser_page_url(),
         "has_hero_image": CONSOLE_HERO_PATH.exists() or (OUTPUT_DIR / "대표이미지.png").exists(),
         "drafts": svc.list_saved_drafts(),
-        "history": svc.list_archive_history(limit=15),
+        "history": svc.list_archive_history(limit=45),
+        "published": svc.list_published_stories(limit=30),
     }
+
+
+@app.get("/api/topics/daily")
+def get_daily_topic_suggestions(refresh: bool = False) -> dict[str, Any]:
+    """Return today's 3 AI topic suggestions for the daily topic menu."""
+    payload = get_daily_ai_topics(load_settings(), force_refresh=refresh)
+    return {"ok": True, **payload}
+
+
+@app.get("/api/published")
+def get_published_story_list() -> dict[str, Any]:
+    """Return grouped live-published stories and channel URLs."""
+    svc = NotionConsoleService(load_settings())
+    return {
+        "ok": True,
+        "published": svc.list_published_stories(limit=30),
+    }
+
+
+@app.post("/api/desk/quick-publish")
+async def quick_publish_topic(payload: DailyTopicPublishRequest) -> dict[str, Any]:
+    """Generate Notion-synced drafts for a topic and publish them to all 3 public channels."""
+    svc = NotionConsoleService(load_settings())
+    try:
+        generated = svc.generate_for_web_desk(
+            topic=payload.topic,
+            user_notes=payload.user_notes,
+            sync_notion=payload.sync_notion,
+        )
+        published = await svc.publish_from_web_desk(
+            generated,
+            platforms=["blog", "instagram", "telegraph"],
+            dry_run=payload.dry_run,
+            blog_status="publish",
+            attach_image=True,
+            sync_notion=payload.sync_notion,
+        )
+        return {
+            "ok": True,
+            "generated": generated,
+            "data": published,
+            "published": svc.list_published_stories(limit=30),
+            "history": svc.list_archive_history(limit=45),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/desk/hero-image")
@@ -529,7 +616,7 @@ def save_web_desk_draft(payload: WebDeskDraftRequest) -> dict[str, Any]:
             "ok": True,
             "draft": saved,
             "drafts": svc.list_saved_drafts(),
-            "history": svc.list_archive_history(limit=15),
+            "history": svc.list_archive_history(limit=45),
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -578,7 +665,8 @@ async def publish_web_desk_contents(payload: WebDeskPublishRequest) -> dict[str,
             "ok": True,
             "data": res,
             "drafts": svc.list_saved_drafts(),
-            "history": svc.list_archive_history(limit=15),
+            "history": svc.list_archive_history(limit=45),
+            "published": svc.list_published_stories(limit=30),
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -588,7 +676,11 @@ async def publish_web_desk_contents(payload: WebDeskPublishRequest) -> dict[str,
 def get_web_desk_history() -> dict[str, Any]:
     """Return latest accumulated rows from Notion 'My OmniPosting' Archive Inline DB."""
     svc = NotionConsoleService(load_settings())
-    return {"ok": True, "history": svc.list_archive_history(limit=15)}
+    return {
+        "ok": True,
+        "history": svc.list_archive_history(limit=45),
+        "published": svc.list_published_stories(limit=30),
+    }
 
 
 @app.post("/api/notion-console/init")

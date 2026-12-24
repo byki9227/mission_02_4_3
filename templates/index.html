@@ -147,6 +147,35 @@
       border: 1px solid rgba(56, 189, 248, 0.45);
       text-decoration: none;
     }
+    .blogger-status-wrap {
+      position: relative;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+    }
+    .blogger-write-balloon {
+      max-width: 280px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(251, 191, 36, 0.55);
+      background: #422006;
+      color: #fde68a;
+      font-size: 0.76rem;
+      font-weight: 700;
+      line-height: 1.4;
+      text-align: left;
+      cursor: pointer;
+      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.28);
+    }
+    .blogger-write-balloon::after {
+      content: "";
+      position: absolute;
+      left: 18px;
+      top: calc(100% - 12px);
+      border: 6px solid transparent;
+      border-top-color: #422006;
+    }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -459,6 +488,51 @@
       color: #f8fafc;
       border-color: #818cf8;
       box-shadow: 0 6px 18px rgba(99, 102, 241, 0.2);
+    }
+    .topic-suggest-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin: 14px 0;
+    }
+    .topic-suggest-card {
+      background: var(--card-alt);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      cursor: pointer;
+      min-height: 108px;
+      color: var(--text);
+      text-align: left;
+      width: 100%;
+      font: inherit;
+    }
+    .topic-suggest-card strong {
+      color: var(--text);
+      font-size: 0.95rem;
+      line-height: 1.45;
+      display: block;
+    }
+    .topic-suggest-card.active {
+      border-color: #818cf8;
+      box-shadow: 0 0 0 1px rgba(129, 140, 248, 0.45);
+    }
+    .published-story-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      margin-bottom: 12px;
+    }
+    .published-channel-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    html[data-layout="mobile-portrait"] .topic-suggest-grid,
+    html[data-layout="mobile-landscape"] .topic-suggest-grid {
+      grid-template-columns: 1fr;
     }
     .desk-callout {
       border-radius: 14px;
@@ -916,6 +990,14 @@
         <span class="label-full">🧪 파이프라인 &amp; A/B 테스트 일괄 실행</span>
         <span class="label-short">🧪 일괄 실행</span>
       </button>
+      <button type="button" id="tabBtnTopics" class="mode-tab-btn">
+        <span class="label-full">💡 오늘의 AI 주제 3선 &amp; 원클릭 배포</span>
+        <span class="label-short">💡 오늘의 주제</span>
+      </button>
+      <button type="button" id="tabBtnPublished" class="mode-tab-btn">
+        <span class="label-full">📣 배포 완료 목록</span>
+        <span class="label-short">📣 배포 목록</span>
+      </button>
     </nav>
 
     <!-- ================================================================== -->
@@ -1301,6 +1383,63 @@
     </section>
     </div><!-- /#batchModeView -->
 
+    <!-- ================================================================== -->
+    <!-- TAB 3: Daily AI topic suggestions + custom write + 3-channel publish -->
+    <!-- ================================================================== -->
+    <section id="topicsModeView" class="hidden">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+          <div>
+            <h3 style="margin:0 0 6px;">💡 매일 AI 관련 주제 3선</h3>
+            <p id="dailyTopicMeta" style="margin:0; color:var(--muted); font-size:0.88rem;">오늘의 추천 주제를 불러오는 중...</p>
+          </div>
+          <button type="button" id="refreshDailyTopicsBtn" class="pill-action-btn pill-gray" style="padding:8px 14px; font-size:0.82rem;">
+            🔄 오늘 주제 새로고침
+          </button>
+        </div>
+        <div id="dailyTopicGrid" class="topic-suggest-grid"></div>
+        <label class="field-label" for="customDailyTopicInput">직접 적기 (Write)</label>
+        <input
+          id="customDailyTopicInput"
+          type="text"
+          maxlength="200"
+          placeholder="추천 주제를 고르거나, 직접 쓰고 싶은 AI 주제를 입력하세요"
+        />
+        <label class="field-label" for="customDailyNotesInput" style="margin-top:12px;">나의 생각 · 메모 (선택)</label>
+        <textarea
+          id="customDailyNotesInput"
+          rows="3"
+          placeholder="강조하고 싶은 관점이나 경험담이 있으면 적어 주세요"
+        ></textarea>
+        <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:14px;">
+          <button type="button" id="dailyPublishBtn" class="pill-action-btn pill-green" style="padding:12px 20px;">
+            🚀 선택한 주제로 3개 채널 배포하기
+          </button>
+        </div>
+        <div id="dailyPublishFeedback" class="publish-feedback hidden" style="margin-top:14px;"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 4: Published story list                                        -->
+    <!-- ================================================================== -->
+    <section id="publishedModeView" class="hidden">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <h3 style="margin:0;">📣 배포 완료 목록</h3>
+          <button type="button" id="refreshPublishedBtn" class="pill-action-btn pill-gray" style="padding:8px 14px; font-size:0.82rem;">
+            🔄 배포 목록 새로고침
+          </button>
+        </div>
+        <p style="margin:0 0 14px; color:var(--muted); font-size:0.88rem;">
+          블로그 · 인스타그램 · Telegra.ph에 배포된 스토리와 공개 URL을 한곳에서 확인합니다.
+        </p>
+        <div id="publishedStoryList">
+          <div style="color:var(--muted);">배포 목록을 불러오는 중...</div>
+        </div>
+      </div>
+    </section>
+
     <footer class="app-footer">
       Powered by <strong>OmniPost</strong> · Gemini API · Notion API · Meta Graph · Google Blogger · Telegra.ph
     </footer>
@@ -1453,15 +1592,32 @@
           const title = ok ? '인증 설정 완료' : `미설정 환경변수: ${(missing || []).join(', ')}`;
           return `<span class="${cls}" title="${title}">${txt}</span>`;
         };
+        const health = pub.blogger_write_health || {};
+        const bloggerPill = makePill('Google Blogger', p.blog.configured, p.blog.missing_keys);
+        const bloggerBadge = health.show_balloon
+          ? `<span class="blogger-status-wrap"><button type="button" class="blogger-write-balloon" id="bloggerWriteBalloon">${escHtml(health.balloon_text || 'Google Blogger API 쓰기가 72시간 이상 막혀 있습니다. 클릭하면 다시 확인합니다.')}</button>${bloggerPill}</span>`
+          : bloggerPill;
         const badges = [
           makePill(`Instagram(${p.instagram.image_host_provider})`, p.instagram.configured, p.instagram.missing_keys),
-          makePill('Google Blogger', p.blog.configured, p.blog.missing_keys),
+          bloggerBadge,
           makePill('Telegra.ph', p.telegraph.configured, p.telegraph.missing_keys),
         ];
         if (pub.blogger_oauth_ready_to_authorize) {
           badges.push(`<a class="oauth-btn" href="/api/blogger/oauth/start">🔗 Google Blogger 1-Click 계정 승인하기 ↗</a>`);
         }
         bar.innerHTML = badges.join('');
+        const balloon = document.getElementById('bloggerWriteBalloon');
+        if (balloon) {
+          balloon.addEventListener('click', async () => {
+            balloon.disabled = true;
+            try {
+              await fetch('/api/blogger/write-health/dismiss', { method: 'POST' });
+            } catch (err) {
+              console.error(err);
+            }
+            loadConfigAndPublisherStatus();
+          });
+        }
 
         document.getElementById('dryRunToggle').checked = Boolean(pub.dry_run_default);
         if (pub.blog_default_status === 'draft') {
@@ -1735,6 +1891,7 @@
     }
 
     loadConfigAndPublisherStatus();
+    setInterval(loadConfigAndPublisherStatus, 60000);
     preloadLatestOutputsIfAvailable();
 
     // ====================================================================
@@ -1752,16 +1909,27 @@
 
     function switchMainTab(mode) {
       const isDesk = mode === 'desk';
+      const isBatch = mode === 'batch';
+      const isTopics = mode === 'topics';
+      const isPublished = mode === 'published';
       document.getElementById('tabBtnDesk').classList.toggle('active', isDesk);
-      document.getElementById('tabBtnBatch').classList.toggle('active', !isDesk);
+      document.getElementById('tabBtnBatch').classList.toggle('active', isBatch);
+      document.getElementById('tabBtnTopics').classList.toggle('active', isTopics);
+      document.getElementById('tabBtnPublished').classList.toggle('active', isPublished);
       document.getElementById('deskModeView').classList.toggle('hidden', !isDesk);
-      document.getElementById('batchModeView').classList.toggle('hidden', isDesk);
-      document.body.classList.toggle('batch-active', !isDesk);
+      document.getElementById('batchModeView').classList.toggle('hidden', !isBatch);
+      document.getElementById('topicsModeView').classList.toggle('hidden', !isTopics);
+      document.getElementById('publishedModeView').classList.toggle('hidden', !isPublished);
+      document.body.classList.toggle('batch-active', isBatch);
       syncAllChannelChips();
+      if (isTopics) loadDailyTopics(false);
+      if (isPublished) loadPublishedStories();
     }
 
     document.getElementById('tabBtnDesk').addEventListener('click', () => switchMainTab('desk'));
     document.getElementById('tabBtnBatch').addEventListener('click', () => switchMainTab('batch'));
+    document.getElementById('tabBtnTopics').addEventListener('click', () => switchMainTab('topics'));
+    document.getElementById('tabBtnPublished').addEventListener('click', () => switchMainTab('published'));
 
     function setDeskBanner(htmlMsg, tone = 'blue-bg', liveLinks = []) {
       const banner = document.getElementById('deskStatusBanner');
@@ -2238,7 +2406,124 @@
       renderDeskHistory(data.history || []);
     });
 
+    let selectedDailyTopic = '';
+
+    function renderDailyTopics(payload) {
+      const grid = document.getElementById('dailyTopicGrid');
+      const topics = payload.topics || [];
+      document.getElementById('dailyTopicMeta').textContent =
+        `${payload.date || ''} · ${payload.cached ? '오늘 저장된 추천' : '새로 생성한 추천'} · ${payload.source || ''}`;
+      grid.innerHTML = topics.map((topic, idx) => `
+        <button type="button" class="topic-suggest-card" data-topic="${escHtml(topic)}">
+          <div style="font-size:0.78rem; color:var(--muted); margin-bottom:6px;">추천 ${idx + 1}</div>
+          <strong>${escHtml(topic)}</strong>
+        </button>
+      `).join('');
+      grid.querySelectorAll('.topic-suggest-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          selectedDailyTopic = card.dataset.topic || '';
+          document.getElementById('customDailyTopicInput').value = selectedDailyTopic;
+          grid.querySelectorAll('.topic-suggest-card').forEach((el) => el.classList.toggle('active', el === card));
+        });
+      });
+    }
+
+    async function loadDailyTopics(forceRefresh) {
+      document.getElementById('dailyTopicMeta').textContent = '오늘의 추천 주제를 불러오는 중...';
+      const url = forceRefresh ? '/api/topics/daily?refresh=true' : '/api/topics/daily';
+      const res = await fetch(url);
+      const data = await res.json();
+      renderDailyTopics(data);
+    }
+
+    function renderPublishedStories(stories) {
+      const box = document.getElementById('publishedStoryList');
+      if (!stories || stories.length === 0) {
+        box.innerHTML = '<div style="color:var(--muted);">아직 배포된 스토리가 없습니다. 주제를 골라 3개 채널로 배포해 보세요.</div>';
+        return;
+      }
+      const labels = { blog: '📝 구글 블로그', instagram: '📸 인스타그램', telegraph: '⚡ Telegra.ph' };
+      box.innerHTML = stories.map((story) => {
+        const channels = story.channels || {};
+        const links = ['blog', 'instagram', 'telegraph'].map((key) => {
+          const item = channels[key] || {};
+          if (item.published_url) {
+            return `<a class="pill-action-btn pill-green" style="padding:6px 12px; font-size:0.8rem;" href="${escHtml(item.published_url)}" target="_blank" rel="noopener noreferrer">${labels[key]} ↗</a>`;
+          }
+          return `<span class="pill-action-btn pill-gray" style="padding:6px 12px; font-size:0.8rem;">${labels[key]} · 대기</span>`;
+        }).join('');
+        return `<article class="published-story-card">
+          <div style="font-size:0.8rem; color:var(--muted);">${escHtml(story.published_at || '')}</div>
+          <h4 style="margin:6px 0 4px;">${escHtml(story.topic || story.blog_title || '')}</h4>
+          <div style="color:#cbd5e1; font-size:0.9rem;">${escHtml(story.blog_title || '')}</div>
+          <div class="published-channel-row">${links}</div>
+        </article>`;
+      }).join('');
+    }
+
+    async function loadPublishedStories() {
+      const list = document.getElementById('publishedStoryList');
+      list.innerHTML = '<div style="color:var(--muted);">배포 목록을 불러오는 중...</div>';
+      try {
+        const res = await fetch('/api/published');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || '배포 목록을 불러오지 못했습니다.');
+        renderPublishedStories(data.published || []);
+      } catch (err) {
+        list.innerHTML = `<div style="color:#fca5a5;">배포 목록을 불러오지 못했습니다. ${escHtml(err.message || '')}</div>`;
+      }
+    }
+
+    document.getElementById('refreshDailyTopicsBtn').addEventListener('click', () => loadDailyTopics(true));
+    document.getElementById('refreshPublishedBtn').addEventListener('click', () => loadPublishedStories());
+    document.getElementById('customDailyTopicInput').addEventListener('input', (ev) => {
+      selectedDailyTopic = ev.target.value.trim();
+    });
+    document.getElementById('dailyPublishBtn').addEventListener('click', async () => {
+      const topic = (document.getElementById('customDailyTopicInput').value || selectedDailyTopic || '').trim();
+      const notes = document.getElementById('customDailyNotesInput').value.trim();
+      const feedback = document.getElementById('dailyPublishFeedback');
+      if (!topic) {
+        feedback.classList.remove('hidden');
+        feedback.innerHTML = '<strong>주제를 선택하거나 직접 입력해 주세요.</strong>';
+        return;
+      }
+      if (!window.confirm(`'${topic}' 주제로 글을 생성하고 블로그 · 인스타그램 · Telegra.ph에 배포할까요?`)) {
+        return;
+      }
+      const btn = document.getElementById('dailyPublishBtn');
+      btn.disabled = true;
+      feedback.classList.remove('hidden');
+      feedback.innerHTML = '<strong>생성 후 3개 채널로 배포하는 중입니다. 잠시만 기다려 주세요...</strong>';
+      try {
+        const res = await fetch('/api/desk/quick-publish', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topic, user_notes: notes, dry_run: false, sync_notion: true }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || '배포에 실패했습니다.');
+        }
+        const results = ((data.data || {}).results) || [];
+        feedback.innerHTML = results.map((item) => {
+          const link = item.published_url
+            ? ` · <a href="${escHtml(item.published_url)}" target="_blank" rel="noopener noreferrer">공개 게시물 ↗</a>`
+            : '';
+          return `<div>${item.success ? '✅' : '⚠️'} ${escHtml(item.platform)} — ${escHtml(item.message || '')}${link}</div>`;
+        }).join('') || '<strong>배포 요청이 완료되었습니다.</strong>';
+        renderPublishedStories(data.published || []);
+        if (typeof loadDeskOverview === 'function') loadDeskOverview();
+      } catch (err) {
+        feedback.innerHTML = `<strong>⚠️ ${escHtml(err.message || String(err))}</strong>`;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
     loadDeskOverview();
+    loadDailyTopics(false);
+    loadPublishedStories();
 
     // ====================================================================
     // Responsive 3-Mode Layout Controller (Desktop / Mobile Landscape / Mobile Portrait)

@@ -2,8 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "app.py": {
-      "maxDuration": 120,
+      "maxDuration": 300,
       "excludeFiles": "{tests/**,scripts/**,.pytest_cache/**,*.pdf}"
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/blogger/write-health/tick",
+      "schedule": "0 * * * *"
+    }
+  ]
 }

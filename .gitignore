@@ -8,6 +8,9 @@
 .notion_console_draft_*.png
 .gemini_model_state.json
 .x_oauth2_state.json
+.daily_ai_topics.json
+.published_stories.json
+.blogger_write_health.json
 
 # Python cache and virtual environments
 __pycache__/
