@@ -9,7 +9,7 @@
   "crons": [
     {
       "path": "/api/blogger/write-health/tick",
-      "schedule": "0 * * * *"
+      "schedule": "0 15 * * *"
     }
   ]
 }
