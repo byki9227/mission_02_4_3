@@ -51,6 +51,11 @@
       --muted: #94a3b8;
     }
     * { box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: hidden;
+    }
     body {
       margin: 0;
       font-family: 'Pretendard', 'Malgun Gothic', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -59,10 +64,13 @@
       line-height: 1.55;
       min-height: 100vh;
     }
+    img, svg, video { max-width: 100%; }
     .container {
-      max-width: 1280px;
+      width: 100%;
+      max-width: min(1280px, 100%);
       margin: 0 auto;
       padding: 28px 20px 80px;
+      overflow-x: hidden;
     }
     header {
       display: flex;
@@ -641,6 +649,7 @@
     }
     .history-table {
       width: 100%;
+      table-layout: fixed;
       border-collapse: collapse;
       font-size: 0.87rem;
     }
@@ -648,6 +657,8 @@
       text-align: left;
       padding: 10px 12px;
       border-bottom: 1px solid var(--border);
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .history-table th {
       color: var(--muted);
@@ -755,18 +766,34 @@
       box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.45);
     }
     html[data-layout="desktop"] #deskAreaEditors textarea { min-height: 260px; }
-    html[data-layout="desktop"] .container { max-width: 1280px; }
+    html[data-layout="desktop"] .container { width: 100%; max-width: min(1280px, 100%); }
+    html[data-layout="desktop"] .studio-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    html[data-layout="desktop"] .mode-tabs { width: 100%; }
+    html[data-layout="desktop"] .mode-tab-btn { min-width: 0; }
+    html[data-layout="desktop"] .card,
+    html[data-layout="desktop"] .desk-callout,
+    html[data-layout="desktop"] .platform-card,
+    html[data-layout="desktop"] header,
+    html[data-layout="desktop"] .header-status-group { max-width: 100%; min-width: 0; }
+    html[data-layout="desktop"] .status-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     @media (min-width: 1440px) {
-      html[data-layout="desktop"] .container { max-width: 1440px; }
+      html[data-layout="desktop"] .container { max-width: min(1440px, 100%); }
       html[data-layout="desktop"] #deskAreaEditors textarea { min-height: 330px; }
     }
 
     /* ---------- MODE 2: MOBILE LANDSCAPE ---------- */
     html[data-layout="mobile-landscape"] body { font-size: 14px; }
     html[data-layout="mobile-landscape"] .container {
+      width: 100%;
       max-width: 100%;
       padding: 6px max(10px, env(safe-area-inset-right)) calc(58px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
     }
+    html[data-layout="mobile-landscape"] .brand-row,
+    html[data-layout="mobile-landscape"] .header-top,
+    html[data-layout="mobile-landscape"] .header-status-group,
+    html[data-layout="mobile-landscape"] #deskModeView,
+    html[data-layout="mobile-landscape"] .studio-grid,
+    html[data-layout="mobile-landscape"] .platform-card { min-width: 0; max-width: 100%; }
     html[data-layout="mobile-landscape"] header { gap: 4px; margin-bottom: 6px; padding-bottom: 6px; }
     html[data-layout="mobile-landscape"] .brand-icon { width: 28px; height: 28px; }
     html[data-layout="mobile-landscape"] .title-group h1 { font-size: 1.02rem; }
@@ -774,13 +801,12 @@
     html[data-layout="mobile-landscape"] .brand-tag,
     html[data-layout="mobile-landscape"] #publisherBadgesBar { display: none; }
     html[data-layout="mobile-landscape"] .header-top { align-items: center; }
-    html[data-layout="mobile-landscape"] .header-status-group { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-    html[data-layout="mobile-landscape"] .header-status-group::-webkit-scrollbar { display: none; }
+    html[data-layout="mobile-landscape"] .header-status-group { flex-wrap: wrap; overflow: visible; width: 100%; }
     html[data-layout="mobile-landscape"] .status-pill,
-    html[data-layout="mobile-landscape"] a.oauth-btn { white-space: nowrap; font-size: 0.7rem; padding: 3px 8px; }
-    html[data-layout="mobile-landscape"] #envStatusPill { max-width: 38vw; overflow: hidden; text-overflow: ellipsis; }
-    html[data-layout="mobile-landscape"] .mode-tabs { flex-wrap: nowrap; gap: 6px; margin-bottom: 6px; }
-    html[data-layout="mobile-landscape"] .mode-tab-btn { white-space: nowrap; padding: 6px 12px; font-size: 0.78rem; }
+    html[data-layout="mobile-landscape"] a.oauth-btn { white-space: nowrap; font-size: 0.68rem; padding: 3px 7px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    html[data-layout="mobile-landscape"] #envStatusPill { max-width: 100%; }
+    html[data-layout="mobile-landscape"] .mode-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 6px; }
+    html[data-layout="mobile-landscape"] .mode-tab-btn { white-space: normal; min-width: 0; padding: 6px 4px; font-size: 0.68rem; line-height: 1.25; }
     html[data-layout="mobile-landscape"] #deskStatusBanner { padding: 7px 10px; margin-bottom: 6px; }
     html[data-layout="mobile-landscape"] #deskStatusText { font-size: 0.78rem !important; line-height: 1.35 !important; }
     html[data-layout="mobile-landscape"] #deskStatusBanner .pill-action-btn { display: none; }
@@ -819,20 +845,21 @@
     html[data-layout="mobile-landscape"] #deskPickImageBtn { display: none; }
     html[data-layout="mobile-landscape"] .hero-preview { max-height: 72px; }
     html[data-layout="mobile-landscape"] .hero-banner-grid { grid-template-columns: 38% 1fr; }
-    html[data-layout="mobile-landscape"] .channel-switcher { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 0; }
+    html[data-layout="mobile-landscape"] .channel-switcher { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-bottom: 0; width: 100%; }
+    html[data-layout="mobile-landscape"] .channel-chip { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    html[data-layout="mobile-landscape"] .counter-line { flex-wrap: wrap; gap: 4px 10px; }
+    html[data-layout="mobile-landscape"] .desk-hud-inline { white-space: normal; max-width: 100%; }
+    html[data-layout="mobile-landscape"] h3,
+    html[data-layout="mobile-landscape"] .card,
+    html[data-layout="mobile-landscape"] .desk-callout { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
     html[data-layout="mobile-landscape"] .studio-grid {
-      position: relative;
-      display: flex;
-      gap: 10px;
-      overflow-x: auto;
-      scroll-snap-type: x mandatory;
-      scroll-behavior: auto;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
+      display: block;
+      overflow: visible;
       margin-bottom: 6px;
+      width: 100%;
     }
-    html[data-layout="mobile-landscape"] .studio-grid::-webkit-scrollbar { display: none; }
-    html[data-layout="mobile-landscape"] .studio-grid .platform-card { flex: 0 0 100%; scroll-snap-align: start; padding: 10px; gap: 6px; }
+    html[data-layout="mobile-landscape"] .studio-grid .platform-card { display: none; width: 100%; padding: 10px; gap: 6px; }
+    html[data-layout="mobile-landscape"] .studio-grid .platform-card.is-channel-active { display: flex; }
     html[data-layout="mobile-landscape"] .studio-grid textarea { max-height: 34vh; min-height: 96px; }
     html[data-layout="mobile-landscape"] #deskAreaMenu2 #deskPublishAllBtn,
     html[data-layout="mobile-landscape"] #deskAreaMenu2 #deskSaveDraftBtn,
@@ -857,24 +884,41 @@
       box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
     }
     html[data-layout="mobile-landscape"] .dock-hud { flex: 1; text-align: left; }
-    html[data-layout="mobile-landscape"] .dock-actions { display: flex; gap: 6px; }
-    html[data-layout="mobile-landscape"] .dock-btn { flex-direction: row; min-height: 38px; padding: 0 12px; font-size: 0.76rem; }
+    html[data-layout="mobile-landscape"] .dock-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; flex: 1; min-width: 0; }
+    html[data-layout="mobile-landscape"] .dock-btn { flex-direction: row; min-width: 0; min-height: 38px; padding: 0 6px; font-size: 0.7rem; }
 
     /* ---------- MODE 3: MOBILE PORTRAIT ---------- */
-    html[data-layout="mobile-portrait"] .container { padding: 10px 10px calc(118px + env(safe-area-inset-bottom)); }
+    html[data-layout="mobile-portrait"] .container {
+      width: 100%;
+      max-width: 100%;
+      padding: 10px max(10px, env(safe-area-inset-right)) calc(118px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    }
+    html[data-layout="mobile-portrait"] .brand-row,
+    html[data-layout="mobile-portrait"] .header-top,
+    html[data-layout="mobile-portrait"] .header-status-group,
+    html[data-layout="mobile-portrait"] .connector-bar,
+    html[data-layout="mobile-portrait"] #deskModeView,
+    html[data-layout="mobile-portrait"] .studio-grid,
+    html[data-layout="mobile-portrait"] .platform-card,
+    html[data-layout="mobile-portrait"] .drop-zone { min-width: 0; max-width: 100%; width: 100%; }
     html[data-layout="mobile-portrait"] header { gap: 8px; margin-bottom: 10px; padding-bottom: 10px; }
     html[data-layout="mobile-portrait"] .header-top { flex-direction: column; align-items: stretch; gap: 8px; }
     html[data-layout="mobile-portrait"] .brand-icon { width: 36px; height: 36px; }
     html[data-layout="mobile-portrait"] .title-group h1 { font-size: 1.22rem; }
     html[data-layout="mobile-portrait"] .title-group p { display: none; }
     html[data-layout="mobile-portrait"] .header-status-group,
-    html[data-layout="mobile-portrait"] .connector-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-    html[data-layout="mobile-portrait"] .header-status-group::-webkit-scrollbar,
-    html[data-layout="mobile-portrait"] .connector-bar::-webkit-scrollbar { display: none; }
+    html[data-layout="mobile-portrait"] .connector-bar { flex-wrap: wrap; overflow: visible; width: 100%; }
     html[data-layout="mobile-portrait"] .status-pill,
-    html[data-layout="mobile-portrait"] a.oauth-btn { white-space: nowrap; font-size: 0.72rem; }
-    html[data-layout="mobile-portrait"] .mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
-    html[data-layout="mobile-portrait"] .mode-tab-btn { font-size: 0.8rem; padding: 10px 8px; line-height: 1.3; }
+    html[data-layout="mobile-portrait"] a.oauth-btn { white-space: normal; font-size: 0.7rem; max-width: 100%; overflow-wrap: anywhere; }
+    html[data-layout="mobile-portrait"] #envStatusPill { width: 100%; }
+    html[data-layout="mobile-portrait"] .mode-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; width: 100%; }
+    html[data-layout="mobile-portrait"] .mode-tab-btn { min-width: 0; width: 100%; white-space: normal; font-size: 0.76rem; padding: 9px 6px; line-height: 1.3; }
+    html[data-layout="mobile-portrait"] h3,
+    html[data-layout="mobile-portrait"] .card,
+    html[data-layout="mobile-portrait"] .desk-callout { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+    html[data-layout="mobile-portrait"] .counter-line { flex-wrap: wrap; gap: 4px 10px; }
+    html[data-layout="mobile-portrait"] .desk-hud-inline { white-space: normal; max-width: 100%; }
+    html[data-layout="mobile-portrait"] .channel-chip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     html[data-layout="mobile-portrait"] #deskModeView { display: flex; flex-direction: column; }
     html[data-layout="mobile-portrait"] .card { padding: 12px; border-radius: 14px; }
     html[data-layout="mobile-portrait"] .desk-callout { padding: 11px; border-radius: 12px; margin-bottom: 10px; }
@@ -890,7 +934,7 @@
     html[data-layout="mobile-portrait"] .hero-banner-grid { grid-template-columns: 1fr; }
     html[data-layout="mobile-portrait"] .channel-switcher {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 6px;
       margin-bottom: 8px;
       position: sticky;
@@ -899,21 +943,18 @@
       padding: 6px 0;
       background: rgba(11, 17, 32, 0.92);
       backdrop-filter: blur(10px);
+      width: 100%;
     }
+    html[data-layout="mobile-portrait"] .channel-chip { min-width: 0; padding: 8px 4px; font-size: 0.72rem; }
     html[data-layout="mobile-portrait"] .studio-grid {
-      position: relative;
-      display: flex;
-      gap: 12px;
-      overflow-x: auto;
-      scroll-snap-type: x mandatory;
-      scroll-behavior: auto;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-      margin: 0 -10px 10px;
-      padding: 0 10px 4px;
+      display: block;
+      overflow: visible;
+      margin: 0 0 10px;
+      padding: 0;
+      width: 100%;
     }
-    html[data-layout="mobile-portrait"] .studio-grid::-webkit-scrollbar { display: none; }
-    html[data-layout="mobile-portrait"] .studio-grid .platform-card { flex: 0 0 calc(100vw - 32px); scroll-snap-align: center; padding: 12px; }
+    html[data-layout="mobile-portrait"] .studio-grid .platform-card { display: none; width: 100%; padding: 12px; }
+    html[data-layout="mobile-portrait"] .studio-grid .platform-card.is-channel-active { display: flex; }
     html[data-layout="mobile-portrait"] .studio-grid textarea { max-height: 42vh; min-height: 160px; }
     html[data-layout="mobile-portrait"] .platform-card-header { flex-wrap: wrap; }
     html[data-layout="mobile-portrait"] #deskAreaMenu2 #deskPublishAllBtn,
@@ -942,16 +983,18 @@
       gap: 5px;
       position: fixed;
       left: 0; right: 0; bottom: 0;
+      width: 100%;
+      max-width: 100%;
       z-index: 900;
-      padding: 6px max(10px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+      padding: 6px max(8px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
       background: rgba(11, 17, 32, 0.94);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
       border-top: 1px solid var(--border);
       box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
     }
-    html[data-layout="mobile-portrait"] .dock-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-    html[data-layout="mobile-portrait"] .dock-btn { flex-direction: column; min-height: 52px; font-size: 0.72rem; }
+    html[data-layout="mobile-portrait"] .dock-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; width: 100%; }
+    html[data-layout="mobile-portrait"] .dock-btn { flex-direction: column; min-width: 0; min-height: 48px; padding: 4px 2px; font-size: 0.66rem; }
     html[data-layout="mobile-portrait"] .toggles-stack { flex-direction: column; align-items: flex-start; gap: 10px; }
 
     /* Shared dock element styles (visible only in mobile modes) */
@@ -1134,7 +1177,7 @@
       <div id="deskChannelSwitcher" class="channel-switcher" role="tablist" aria-label="채널 편집창 전환">
         <button type="button" class="channel-chip active" data-card-index="0">📝 블로그</button>
         <button type="button" class="channel-chip" data-card-index="1">📸 인스타</button>
-        <button type="button" class="channel-chip" data-card-index="2">⚡ Telegra.ph</button>
+        <button type="button" class="channel-chip" data-card-index="2"><span class="label-full">⚡ Telegra.ph</span><span class="label-short">⚡ 텔레</span></button>
       </div>
       <div id="deskAreaEditors" class="studio-grid">
         <!-- Box 6: Google Blogger -->
@@ -1230,7 +1273,7 @@
             🔄 히스토리 새로고침
           </button>
         </div>
-        <div style="overflow-x:auto;">
+        <div style="overflow-x:hidden; max-width:100%;">
           <table class="history-table">
             <thead>
               <tr>
@@ -1313,7 +1356,7 @@
       <div id="batchChannelSwitcher" class="channel-switcher" role="tablist" aria-label="배치 채널 편집창 전환">
         <button type="button" class="channel-chip active" data-card-index="0">📸 인스타</button>
         <button type="button" class="channel-chip" data-card-index="1">📝 블로그</button>
-        <button type="button" class="channel-chip" data-card-index="2">⚡ Telegra.ph</button>
+        <button type="button" class="channel-chip" data-card-index="2"><span class="label-full">⚡ Telegra.ph</span><span class="label-short">⚡ 텔레</span></button>
       </div>
       <!-- 3 Editable Channel Cards -->
       <div id="batchStudioGrid" class="studio-grid">
@@ -2671,11 +2714,25 @@
 
       function setActive(idx) {
         chips.forEach((chip, i) => chip.classList.toggle('active', i === idx));
+        grid.querySelectorAll('.platform-card').forEach((card, i) => {
+          card.classList.toggle('is-channel-active', i === idx);
+        });
+      }
+
+      function isStackedChannelMode() {
+        const layout = document.documentElement.getAttribute('data-layout');
+        return layout === 'mobile-portrait' || layout === 'mobile-landscape';
       }
 
       function sync() {
         const cards = grid.querySelectorAll('.platform-card');
-        if (!cards.length || grid.scrollWidth <= grid.clientWidth + 4) {
+        if (!cards.length) return;
+        if (isStackedChannelMode()) {
+          const activeIdx = Math.max(0, chips.findIndex((chip) => chip.classList.contains('active')));
+          setActive(activeIdx);
+          return;
+        }
+        if (grid.scrollWidth <= grid.clientWidth + 4) {
           setActive(0);
           return;
         }
@@ -2688,11 +2745,14 @@
           const idx = Number(chip.dataset.cardIndex);
           const card = grid.querySelectorAll('.platform-card')[idx];
           if (!card) return;
-          const padLeft = parseFloat(getComputedStyle(grid).paddingLeft) || 0;
-          grid.scrollTo({ left: card.offsetLeft - padLeft, behavior: 'auto' });
           setActive(idx);
+          if (!isStackedChannelMode()) {
+            const padLeft = parseFloat(getComputedStyle(grid).paddingLeft) || 0;
+            grid.scrollTo({ left: card.offsetLeft - padLeft, behavior: 'auto' });
+          }
         });
       });
+      setActive(0);
 
       let chipRaf = 0;
       grid.addEventListener('scroll', () => {
