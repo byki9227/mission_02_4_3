@@ -207,6 +207,8 @@ class Settings:
     # Channel 3: Telegra.ph API (Permanent Instant Briefing Article)
     telegraph_access_token: str = ""
     telegraph_author_name: str = "OmniPost AI Hub"
+    unsplash_access_key: str = ""
+    unsplash_app_name: str = "OmniPost"
 
     def build_text_model_ring(self, state_path: Path = MODEL_STATE_PATH) -> list[str]:
         """Build ordered circular failover list starting from the last succeeded model."""
@@ -270,6 +272,11 @@ def load_settings(override_env: bool = True) -> Settings:
         gemini_text_fallback_models=parsed_fallbacks,
         gemini_image_model=os.getenv("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image").strip() or "gemini-3.1-flash-image",
         gemini_image_fallback_model=os.getenv("GEMINI_IMAGE_FALLBACK_MODEL", "gemini-2.5-flash-image").strip() or "gemini-2.5-flash-image",
+        unsplash_access_key=(
+            os.getenv("UNSPLASH_ACCESS_KEY", "").strip()
+            or os.getenv("UNSPLASH_API_KEY", "").strip()
+        ),
+        unsplash_app_name=os.getenv("UNSPLASH_APP_NAME", "OmniPost").strip() or "OmniPost",
         notion_api_key=os.getenv("NOTION_API_KEY", "").strip(),
         notion_page_id=normalize_notion_id(os.getenv("NOTION_PAGE_ID", "")),
         notion_version=os.getenv("NOTION_VERSION", "2026-12-01").strip() or "2026-12-01",

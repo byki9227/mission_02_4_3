@@ -23,7 +23,7 @@
 |---|---|---|
 | **AI 개발 에이전트** | **Google Antigravity** | 아키텍처 설계, 파이프라인 구현, 프롬프트 3단계 실험 및 E2E 자율 검증 |
 | **텍스트 생성 AI** | **Google Gemini API** (`google-genai` SDK) | 실측 검증된 7개 모델 무지연 순차 폴백 + 직전 성공 모델 자동 고정(`Sticky Default`) |
-| **이미지 생성 AI** | **Google Gemini Image API** (`google-genai` SDK) | `gemini-3.1-flash-image` 기반 `16:9` 고해상도 대표 이미지 렌더링 및 무료 티어 캔버스 폴백 |
+| **이미지 생성 AI** | **Google Gemini Image API** (`google-genai` SDK) | 매 주제마다 새 16:9 대표 이미지 생성. Gemini 이미지 쿼터가 없으면 Unsplash(키 필요) 또는 Openverse 사진 폴백 |
 | **웹 트리거 & 백엔드** | **Python 3 · FastAPI · Uvicorn** | 반응형 단일 웹 스튜디오(`http://127.0.0.1:8000`), 원클릭 자동 발행 및 1-Click OAuth 콜백 |
 | **협업 도구 저장소** | **Notion REST API** (`requests`) | `Notion-Version: 2026-12-01` 3단계 Direct File Upload, 인라인 DB 적재 및 실시간 `발행상태`/`발행URL` 동기화 |
 | **3대 실시간 발행 채널** | **Meta Graph v21 · Google Blogger API v3 · Telegra.ph API** | 영구 무료 공개 채널 3곳 병렬 게시 + ImgBB HTTPS JPEG 자동 변환 호스팅 |
@@ -133,7 +133,7 @@ uvicorn src.web_app:app --reload
 
 웹 스튜디오에는 **오늘의 AI 주제 3선**(선택 또는 직접 작성 후 3채널 배포)과 **배포 완료 목록** 메뉴가 있습니다.  
 앱 설치 시 `icons/android`, `icons/ios`, `icons/desktop`의 아이콘이 사용되며, Chrome·Edge에서는 설치 가능할 때 상단 **앱 설치** 버튼이 나타납니다. iOS는 Safari의 **홈 화면에 추가**로 같은 아이콘이 적용됩니다.  
-Google Blogger API 쓰기는 하루 1회 확인하고, 실패하면 1시간 간격으로 최대 3회 재시도한 뒤 다음 날 다시 확인합니다. 72시간 이상 계속 막히면 `Google Blogger: 연결됨 ✅` 위에 말풍선이 나타나며, 클릭하면 숨긴 뒤 같은 재시도를 다시 시작합니다.
+Google Blogger API 쓰기는 하루 1회 확인합니다. 토큰·네트워크 오류는 1시간 간격으로 최대 3회 재시도합니다. `posts.insert` 403처럼 새 글 작성만 막힌 경우에는 재시도가 제한을 연장할 수 있어 `BLOGGER_INSERT_BLOCKED_UNTIL`까지 새 글 API 호출을 멈추고, 그동안은 읽기·관리자 권한만 확인합니다. 제한이 풀리기 전에는 오늘 글을 포함해 Blogger API로 새 글을 다시 올리지 않습니다. 복구 뒤에는 하루 최대 2건만 API로 새 글을 올립니다. 72시간 이상 계속 막히면 Blogger 상태 배지 위에 말풍선이 나타납니다.
 
 Vercel에서는 파일 쓰기가 `/tmp/omnipost`로 우회되며, 일괄 파이프라인은 백그라운드 스레드 대신 요청 안에서 완료됩니다.  
 `.notion_state.json`이 없어도 `NOTION_CONSOLE_PAGE_ID`의 기존 My OmniPosting 페이지·아카이브 DB를 다시 찾아 히스토리와 임시저장을 복구하며, 기존 콘솔 블록을 지우지 않습니다.

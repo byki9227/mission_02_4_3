@@ -18,13 +18,12 @@ from google.genai import types
 from PIL import Image, ImageDraw, ImageFilter
 
 from src.config import (
-    DEFAULT_TOPIC,
     MODEL_STATE_PATH,
-    OUTPUT_DIR,
     RESERVE_TEXT_MODELS,
     Settings,
     save_last_successful_model,
 )
+from src.photo_fallback import fetch_topic_photo
 from src.prompts import (
     TONE_PROFILES,
     ToneMode,
@@ -124,6 +123,7 @@ class GeneratedImageResult:
     model_used: str
     width: int
     height: int
+    attribution: str = ""
 
 
 def extract_hashtags(text: str) -> list[str]:
@@ -349,6 +349,13 @@ class GeminiContentService:
                 retry_options=types.HttpRetryOptions(attempts=1),
             ),
         )
+        self.image_client = genai.Client(
+            api_key=settings.gemini_api_key,
+            http_options=types.HttpOptions(
+                timeout=90000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
         initial_ring = settings.build_text_model_ring(state_path=self.model_state_path)
         self._sticky_text_model: str | None = initial_ring[0] if initial_ring else settings.gemini_text_model
         self._sticky_image_model: str | None = None
@@ -378,6 +385,10 @@ class GeminiContentService:
             self._sticky_image_model,
             self.settings.gemini_image_model,
             self.settings.gemini_image_fallback_model,
+            "gemini-nano-banana-3",
+            "gemini-nano-banana-2.1",
+            "gemini-3.1-flash-lite-image",
+            "gemini-3-pro-image",
         ]
         deduped: list[str] = []
         for model in candidates:
@@ -533,12 +544,17 @@ class GeminiContentService:
             return future_a.result(), future_b.result()
 
     def generate_hero_image(self, topic: str, user_notes: str = "") -> GeneratedImageResult:
-        """Step 1: Generate English visual prompt. Step 2: Render 16:9 hero image with Free-Tier fallback."""
+        """Generate a fresh 16:9 hero image for every topic, preferring Gemini image models."""
         visual_instruction = build_visual_prompt_generator_instruction(topic, user_notes=user_notes)
-        visual_prompt, _ = self.generate_text_raw(prompt=visual_instruction, json_mode=False, temperature=0.6)
+        visual_prompt, _ = self.generate_text_raw(prompt=visual_instruction, json_mode=False, temperature=0.9)
         visual_prompt = visual_prompt.strip().strip('"')
+        visual_prompt = (
+            f"{visual_prompt} Unique variation id {time.time_ns()} for topic '{topic}'. "
+            "Create a newly composed scene, not a repeated template."
+        )
 
         last_error: Exception | None = None
+        quota_blocked = False
         for image_model in self._image_model_candidates():
             try:
                 raw_bytes = self._invoke_image_model(image_model, visual_prompt)
@@ -555,29 +571,46 @@ class GeminiContentService:
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Image generation failed on %s: %s", image_model, exc)
                 last_error = exc
+                err_text = str(exc)
+                if "429" in err_text or "RESOURCE_EXHAUSTED" in err_text:
+                    quota_blocked = True
+                    if "limit: 0" in err_text:
+                        break
 
-        err_text = str(last_error or "")
-        if "429" in err_text or "RESOURCE_EXHAUSTED" in err_text:
-            cached_default = OUTPUT_DIR / "대표이미지.png"
-            if topic.strip() == DEFAULT_TOPIC and cached_default.exists():
-                raw_cached = cached_default.read_bytes()
-                high_res_png, notion_png, width, height = optimize_png_bytes(raw_cached)
-                return GeneratedImageResult(
-                    png_bytes=high_res_png,
-                    notion_png_bytes=notion_png,
-                    visual_prompt=visual_prompt,
-                    model_used=f"{self.settings.gemini_image_model} (nano-banana-cached)",
-                    width=width,
-                    height=height,
-                )
+        try:
+            photo = fetch_topic_photo(
+                topic=topic,
+                visual_prompt=visual_prompt,
+                unsplash_access_key=self.settings.unsplash_access_key,
+                unsplash_app_name=self.settings.unsplash_app_name,
+            )
+            high_res_png, notion_png, width, height = optimize_png_bytes(photo.png_bytes)
+            logger.warning(
+                "Gemini image generation unavailable (%s); using %s photo fallback for query '%s'",
+                last_error,
+                photo.source,
+                photo.query,
+            )
+            return GeneratedImageResult(
+                png_bytes=high_res_png,
+                notion_png_bytes=notion_png,
+                visual_prompt=visual_prompt,
+                model_used=f"{photo.source}-photo-fallback",
+                width=width,
+                height=height,
+                attribution=photo.attribution,
+            )
+        except Exception as photo_exc:  # noqa: BLE001
+            logger.warning("Photo fallback failed after Gemini image errors: %s", photo_exc)
 
+        if quota_blocked or last_error is not None:
             fallback_bytes = self._render_editorial_fallback_banner(topic, visual_prompt)
             high_res_png, notion_png, width, height = optimize_png_bytes(fallback_bytes)
             return GeneratedImageResult(
                 png_bytes=high_res_png,
                 notion_png_bytes=notion_png,
                 visual_prompt=visual_prompt,
-                model_used=f"{self.settings.gemini_image_model} (free-tier-canvas-fallback)",
+                model_used=f"{self.settings.gemini_image_model} (unique-canvas-fallback)",
                 width=width,
                 height=height,
             )
@@ -629,11 +662,14 @@ class GeminiContentService:
 
         overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         odraw = ImageDraw.Draw(overlay)
+        seed = abs(hash(f"{topic}|{visual_prompt}|{time.time_ns()}"))
+        shift_x = (seed % 90) - 45
+        shift_y = ((seed // 90) % 70) - 35
         cards = [
-            (220, 200, 640, 430),
-            (450, 470, 900, 700),
-            (850, 180, 1320, 425),
-            (990, 475, 1380, 685),
+            (220 + shift_x, 200 + shift_y, 640 + shift_x, 430 + shift_y),
+            (450 - shift_x, 470 - shift_y, 900 - shift_x, 700 - shift_y),
+            (850 + shift_y, 180 - shift_x, 1320 + shift_y, 425 - shift_x),
+            (990 - shift_y, 475 + shift_x, 1380 - shift_y, 685 + shift_x),
         ]
         for x1, y1, x2, y2 in cards:
             odraw.rounded_rectangle((x1, y1, x2, y2), radius=24, fill=(255, 255, 255, 28), outline=(*ap, 150), width=3)
@@ -655,7 +691,7 @@ class GeminiContentService:
         return out.getvalue()
 
     def _invoke_image_model(self, model_name: str, visual_prompt: str) -> bytes:
-        response = self.client.models.generate_content(
+        response = self.image_client.models.generate_content(
             model=model_name,
             contents=visual_prompt,
             config=types.GenerateContentConfig(

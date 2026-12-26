@@ -11,6 +11,13 @@ from urllib.parse import urlencode
 import markdown
 import requests
 
+from src.blogger_insert_guard import (
+    clear_insert_restriction,
+    insert_block_reason,
+    is_insert_restriction_error,
+    record_insert_restriction,
+    record_insert_success,
+)
 from src.config import Settings, get_blogger_redirect_uri, upsert_env_variables
 from src.publishers.base import BasePublisher, PublishRequest, PublishResult
 from src.publishers.image_host import PublicImageHost
@@ -174,11 +181,41 @@ class BlogPublisher(BasePublisher):
         upsert_env_variables({"BLOGGER_BLOG_ID": blog_id})
         return blog_id
 
-    def probe_write_access(self) -> tuple[bool, str]:
+    def probe_account_access(self) -> tuple[bool, str]:
+        """Verify OAuth refresh and blog admin membership without creating a post."""
+        configured, missing = self.check_credentials()
+        if not configured:
+            return False, f"Google Blogger credentials missing: {', '.join(missing)}"
+        try:
+            access_token = self._fetch_access_token()
+            blog_id = self._resolve_blog_id(access_token)
+            membership = self.session.get(
+                f"{BLOGGER_API_BASE}/users/self/blogs/{blog_id}",
+                headers={"Authorization": f"Bearer {access_token}"},
+                timeout=25,
+            )
+            if membership.status_code >= 400:
+                return False, f"Google Blogger blog membership lookup failed ({membership.status_code}): {membership.text[:220]}"
+            info = (membership.json() or {}).get("blog_user_info") or {}
+            if not info.get("hasAdminAccess"):
+                return False, "Google Blogger 계정에 이 블로그의 관리자 권한이 없습니다."
+            return True, "account_ok"
+        except Exception as exc:  # noqa: BLE001
+            return False, str(exc)
+
+    def probe_write_access(self, *, allow_insert: bool = True) -> tuple[bool, str]:
         """Create and delete a draft post to verify Blogger API write permission."""
         configured, missing = self.check_credentials()
         if not configured:
             return False, f"Google Blogger credentials missing: {', '.join(missing)}"
+        blocked = insert_block_reason()
+        if blocked:
+            account_ok, account_detail = self.probe_account_access()
+            if not account_ok:
+                return False, account_detail
+            return False, blocked
+        if not allow_insert:
+            return self.probe_account_access()
         try:
             access_token = self._fetch_access_token()
             blog_id = self._resolve_blog_id(access_token)
@@ -198,7 +235,11 @@ class BlogPublisher(BasePublisher):
                 timeout=35,
             )
             if post_resp.status_code >= 400:
-                return False, f"Google Blogger write probe failed ({post_resp.status_code}): {post_resp.text[:220]}"
+                detail = f"Google Blogger write probe failed ({post_resp.status_code}): {post_resp.text[:220]}"
+                if post_resp.status_code == 403 and is_insert_restriction_error(detail):
+                    record_insert_restriction(detail)
+                    return False, insert_block_reason() or detail
+                return False, detail
             post_id = str((post_resp.json() or {}).get("id") or "")
             if post_id:
                 delete_resp = self.session.delete(
@@ -207,7 +248,9 @@ class BlogPublisher(BasePublisher):
                     timeout=25,
                 )
                 if delete_resp.status_code >= 400:
+                    clear_insert_restriction()
                     return True, "write_ok_delete_skipped"
+            clear_insert_restriction()
             return True, "write_ok"
         except Exception as exc:  # noqa: BLE001
             return False, str(exc)
@@ -231,6 +274,12 @@ class BlogPublisher(BasePublisher):
                 raise ValueError("Google Blogger post title cannot be empty.")
             if not body_md:
                 raise ValueError("Google Blogger post body cannot be empty.")
+
+            if not request.dry_run:
+                blocked = insert_block_reason()
+                if blocked:
+                    diagnostics["insert_blocked"] = True
+                    raise RuntimeError(blocked)
 
             html_body = render_markdown_to_html(body_md)
             hero_html = ""
@@ -277,6 +326,10 @@ class BlogPublisher(BasePublisher):
             if not configured:
                 raise RuntimeError(f"Google Blogger credentials missing in .env: {', '.join(missing)}")
 
+            blocked = insert_block_reason()
+            if blocked:
+                raise RuntimeError(blocked)
+
             access_token = self._fetch_access_token()
             blog_id = self._resolve_blog_id(access_token)
             diagnostics["blog_id"] = blog_id
@@ -302,11 +355,14 @@ class BlogPublisher(BasePublisher):
                 timeout=35,
             )
             if post_resp.status_code >= 400:
-                raise RuntimeError(
-                    f"Google Blogger post creation failed ({post_resp.status_code}): {post_resp.text[:260]}"
-                )
+                detail = f"Google Blogger post creation failed ({post_resp.status_code}): {post_resp.text[:260]}"
+                if post_resp.status_code == 403 and is_insert_restriction_error(detail):
+                    record_insert_restriction(detail)
+                    raise RuntimeError(insert_block_reason() or detail)
+                raise RuntimeError(detail)
 
             created = post_resp.json()
+            record_insert_success()
             post_id = str(created.get("id") or "")
             post_url = str(created.get("url") or f"https://www.blogger.com/blog/posts/{blog_id}")
 

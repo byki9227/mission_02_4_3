@@ -11,6 +11,8 @@
 .daily_ai_topics.json
 .published_stories.json
 .blogger_write_health.json
+.blogger_insert_guard.json
+.unsplash_quota.json
 
 # Python cache and virtual environments
 __pycache__/

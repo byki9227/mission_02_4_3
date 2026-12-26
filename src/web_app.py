@@ -31,14 +31,17 @@ from src.config import (
     ensure_runtime_storage,
     load_settings,
 )
+from src.blogger_insert_guard import insert_guard_snapshot
 from src.blogger_write_health import (
     dismiss_blogger_write_balloon,
+    public_blogger_write_health,
     start_blogger_write_health_worker,
     tick_blogger_write_health,
 )
 from src.daily_topics import get_daily_ai_topics
 from src.notion_console import CONSOLE_HERO_PATH, NotionConsoleService
 from src.pipeline import ContentAutomationPipeline
+from src.unsplash_quota import unsplash_quota_snapshot
 from src.publishers import (
     PublishManager,
     PublishRequest,
@@ -198,6 +201,8 @@ def get_config_status() -> dict[str, Any]:
         "text_failover_chain": model_ring,
         "fallback_count": len(model_ring),
         "image_model": settings.gemini_image_model,
+        "unsplash_configured": bool(settings.unsplash_access_key),
+        "unsplash_quota": unsplash_quota_snapshot(),
         "notion_version": settings.notion_version,
         "has_hero_image": (OUTPUT_DIR / "대표이미지.png").exists(),
     }
@@ -208,7 +213,8 @@ def get_publishers_status() -> dict[str, Any]:
     """Return masked credential status for Instagram, Google Blogger, Telegra.ph, and Image Host."""
     manager = PublishManager(load_settings())
     payload = manager.get_status_summary()
-    payload["blogger_write_health"] = tick_blogger_write_health()
+    payload["blogger_write_health"] = public_blogger_write_health()
+    payload["blogger_insert_guard"] = insert_guard_snapshot()
     return payload
 
 

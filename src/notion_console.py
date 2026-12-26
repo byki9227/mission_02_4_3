@@ -24,6 +24,7 @@ import requests
 from src.config import NOTION_STATE_PATH, OUTPUT_DIR, RUNTIME_DIR, Settings, get_public_base_url
 from src.gemini_service import (
     GeminiContentService,
+    GeneratedImageResult,
     enforce_telegraph_hard_limit,
     extract_hashtags,
     optimize_png_bytes,
@@ -44,6 +45,14 @@ logger = logging.getLogger(__name__)
 
 KST = timezone(timedelta(hours=9))
 CONSOLE_HERO_PATH = RUNTIME_DIR / ".notion_console_hero.png"
+
+
+def _hero_image_caption(hero: GeneratedImageResult, topic: str) -> str:
+    """Build a Notion caption that records the actual image source and optional photo credit."""
+    caption = f"대표 이미지 ({hero.width}x{hero.height}) · {hero.model_used} · 주제: {topic}"
+    if hero.attribution:
+        caption = f"{caption} · {hero.attribution}"
+    return caption[:1900]
 CONSOLE_DRAFTS_PATH = RUNTIME_DIR / ".notion_console_drafts.json"
 PUBLISHED_STORIES_PATH = RUNTIME_DIR / ".published_stories.json"
 
@@ -1132,7 +1141,7 @@ class NotionConsoleService:
         img_children = [
             _image_upload_block(
                 file_upload_id,
-                caption=f"Gemini 생성 대표 이미지 ({hero.width}x{hero.height}) · 주제: {topic}",
+                caption=_hero_image_caption(hero, topic),
             )
         ]
         inserted_img = self._replace_box_children(cstate["image_box_id"], img_children)
@@ -1625,7 +1634,7 @@ class NotionConsoleService:
                 banner_links=live_links,
             )
         elif not all_ok:
-            failed_msgs = "; ".join(f"{r.platform}: {r.error_message}" for r in results if not r.success)
+            failed_msgs = "; ".join(f"{r.platform}: {r.error or r.message}" for r in results if not r.success)
             self._update_status_banner(
                 cstate["status_box_id"],
                 f"⚠️ 일부 채널 발행 실패 ({failed_msgs}) — 원고 보호를 위해 입력창 내용을 그대로 유지했습니다.",
@@ -1781,7 +1790,7 @@ class NotionConsoleService:
                     telegraph_title=bundle.telegraph.title,
                     telegraph_text=bundle.telegraph.text,
                     notion_png_bytes=hero.notion_png_bytes,
-                    image_caption=f"Gemini 생성 대표 이미지 ({hero.width}x{hero.height}) · 주제: {clean_topic}",
+                    image_caption=_hero_image_caption(hero, clean_topic),
                     visual_prompt=hero.visual_prompt,
                     banner_message=(
                         f"✍️ [{now_str}] OmniPost 웹 화면에서 생성한 AI 초안·이미지가 동기화되었습니다! (모델: {bundle.model_used})"

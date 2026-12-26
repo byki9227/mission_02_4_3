@@ -173,7 +173,8 @@ def test_instagram_publisher_three_step_graph_flow(tmp_path: Path) -> None:
     assert poll_counter["count"] == 2
 
 
-def test_google_blogger_v3_publisher_mock(tmp_path: Path) -> None:
+def test_google_blogger_v3_publisher_mock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("src.publishers.blog_publisher.insert_block_reason", lambda: None)
     hero_png = _create_sample_png(tmp_path / "hero.png")
     blogger_settings = _make_settings(
         image_host_provider="imgbb",
@@ -216,6 +217,39 @@ def test_google_blogger_v3_publisher_mock(tmp_path: Path) -> None:
     )
     assert res.success is True
     assert res.published_url == "https://omnipost-demo.blogspot.com/2026/12/ai-workday.html"
+
+
+def test_google_blogger_live_publish_skips_insert_while_restricted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "src.publishers.blog_publisher.insert_block_reason",
+        lambda: "Google Blogger가 새 글 작성(posts.insert)만 일시 제한했습니다.",
+    )
+    blogger_settings = _make_settings(
+        blogger_client_id="cid.apps.googleusercontent.com",
+        blogger_client_secret="csec",
+        blogger_refresh_token="rtok",
+        blogger_blog_id="8899001122",
+    )
+
+    class BoomSession:
+        def post(self, url: str, **kwargs: Any) -> Any:
+            raise AssertionError(f"restricted publish must not call Blogger API: {url}")
+
+    pub = BlogPublisher(blogger_settings, session=BoomSession())  # type: ignore[arg-type]
+    res = pub.publish(
+        PublishRequest(
+            platform="blog",
+            title="오늘 글 재배포 금지",
+            body="도입 문단입니다.\n\n## 첫 번째 소제목\n본문 내용입니다.",
+            dry_run=False,
+            blog_status="publish",
+            attach_image=False,
+        )
+    )
+    assert res.success is False
+    assert "posts.insert" in (res.error or "")
 
 
 def test_manager_notion_callback_and_fastapi_dry_run_endpoints(tmp_path: Path) -> None:
@@ -337,3 +371,64 @@ def test_notion_console_bridge_and_user_notes_prompt() -> None:
     desk_data = desk_pub_resp.json()["data"]
     assert desk_data["overall_success"] is True
     assert len(desk_data["results"]) == 3
+
+
+def test_instagram_api_blocked_error_is_actionable(tmp_path: Path) -> None:
+    hero_png = _create_sample_png(tmp_path / "hero.png")
+    settings = _make_settings(
+        image_host_provider="imgbb",
+        imgbb_api_key="dummy_imgbb_key",
+        ig_user_id="17841400000000",
+        ig_access_token="dummy_ig_token",
+    )
+
+    class FakeSession:
+        def post(self, url: str, **kwargs: Any) -> FakeHttpResponse:
+            if "api.imgbb.com" in url:
+                return FakeHttpResponse(200, {"data": {"url": "https://i.ibb.co/demo/hero.jpg"}})
+            if url.endswith("/media"):
+                return FakeHttpResponse(
+                    400,
+                    {
+                        "error": {
+                            "message": "API access blocked.",
+                            "type": "OAuthException",
+                            "code": 200,
+                            "error_subcode": 5258005,
+                        }
+                    },
+                )
+            raise AssertionError(url)
+
+        def get(self, url: str, **kwargs: Any) -> FakeHttpResponse:
+            return FakeHttpResponse(
+                400,
+                {
+                    "error": {
+                        "message": "API access blocked.",
+                        "type": "OAuthException",
+                        "code": 200,
+                        "error_subcode": 5258005,
+                    }
+                },
+            )
+
+    fake_session = FakeSession()
+    host = PublicImageHost(settings, session=fake_session)  # type: ignore[arg-type]
+    publisher = InstagramPublisher(settings, image_host=host, session=fake_session)  # type: ignore[arg-type]
+    probe = publisher.probe_api_access()
+    assert probe["api_ok"] is False
+    assert probe["api_blocked"] is True
+    assert "developers.facebook.com" in probe["api_error"]
+
+    res = publisher.publish(
+        PublishRequest(
+            platform="instagram",
+            text="인스타그램 차단 오류 안내 테스트 캡션입니다.",
+            image_path=str(hero_png),
+            dry_run=False,
+        )
+    )
+    assert res.success is False
+    assert "API 접근을 차단" in res.error
+    assert "developers.facebook.com" in res.error

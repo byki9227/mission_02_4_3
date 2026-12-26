@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any
 
 from src.config import Settings, load_settings
@@ -15,6 +16,8 @@ from src.publishers.instagram_publisher import InstagramPublisher
 from src.publishers.telegraph_publisher import TelegraphPublisher
 
 logger = logging.getLogger(__name__)
+_IG_PROBE_CACHE: dict[str, Any] = {"expires_at": 0.0, "payload": None}
+_IG_PROBE_TTL_SEC = 60.0
 
 
 class PublishManager:
@@ -48,6 +51,14 @@ class PublishManager:
         blog_ok, blog_missing = self.publishers["blog"].check_credentials()
         tg_ok, tg_missing = self.publishers["telegraph"].check_credentials()
         host_ok, host_missing = self.image_host.check_credentials()
+        ig_probe = self._cached_instagram_probe() if ig_ok else {
+            "configured": False,
+            "api_ok": False,
+            "api_blocked": False,
+            "api_error": "",
+            "username": "",
+        }
+        ig_ready = bool(ig_ok and ig_probe.get("api_ok"))
 
         return {
             "dry_run_default": self.settings.publish_dry_run,
@@ -59,7 +70,12 @@ class PublishManager:
             ),
             "platforms": {
                 "instagram": {
-                    "configured": ig_ok,
+                    "configured": ig_ready,
+                    "credentials_configured": ig_ok,
+                    "api_ok": bool(ig_probe.get("api_ok")),
+                    "api_blocked": bool(ig_probe.get("api_blocked")),
+                    "api_error": ig_probe.get("api_error") or "",
+                    "username": ig_probe.get("username") or "",
                     "provider": self.publishers["instagram"].provider_name,
                     "image_host_provider": self.image_host.provider,
                     "missing_keys": ig_missing,
@@ -83,6 +99,16 @@ class PublishManager:
                 "missing_keys": host_missing,
             },
         }
+
+    def _cached_instagram_probe(self) -> dict[str, Any]:
+        now = time.time()
+        cached = _IG_PROBE_CACHE.get("payload")
+        if cached and now < float(_IG_PROBE_CACHE.get("expires_at") or 0):
+            return dict(cached)
+        probe = self.publishers["instagram"].probe_api_access()
+        _IG_PROBE_CACHE["payload"] = dict(probe)
+        _IG_PROBE_CACHE["expires_at"] = now + _IG_PROBE_TTL_SEC
+        return probe
 
     async def publish_platforms(self, requests_list: list[PublishRequest]) -> list[PublishResult]:
         """Execute selected platform publications concurrently via asyncio worker threads."""

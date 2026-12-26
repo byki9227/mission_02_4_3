@@ -1621,13 +1621,27 @@
           const title = ok ? '인증 설정 완료' : `미설정 환경변수: ${(missing || []).join(', ')}`;
           return `<span class="${cls}" title="${title}">${txt}</span>`;
         };
+        const makeInstagramPill = (info) => {
+          if (info.api_blocked) {
+            return `<span class="status-pill warn" title="${escHtml(info.api_error || 'Meta가 Instagram API 접근을 차단했습니다.')}">Instagram(${escHtml(info.image_host_provider || 'imgbb')}): API 차단됨 ⚠️</span>`;
+          }
+          if (info.credentials_configured && !info.api_ok) {
+            return `<span class="status-pill warn" title="${escHtml(info.api_error || 'Instagram API 연결 확인에 실패했습니다.')}">Instagram(${escHtml(info.image_host_provider || 'imgbb')}): 연결 확인 실패 ⚠️</span>`;
+          }
+          return makePill(`Instagram(${info.image_host_provider})`, info.configured, info.missing_keys);
+        };
         const health = pub.blogger_write_health || {};
-        const bloggerPill = makePill('Google Blogger', p.blog.configured, p.blog.missing_keys);
+        const insertGuard = pub.blogger_insert_guard || {};
+        window.bloggerInsertRestricted = Boolean(health.insert_restricted || insertGuard.cooldown_active);
+        window.bloggerInsertBlockMessage = insertGuard.message || health.message || 'Google Blogger 새 글 API가 제한되어 있습니다.';
+        const bloggerPill = window.bloggerInsertRestricted
+          ? `<span class="status-pill warn" title="${escHtml(window.bloggerInsertBlockMessage)}">Google Blogger: 새 글 API 제한 중 ⚠️</span>`
+          : makePill('Google Blogger', p.blog.configured, p.blog.missing_keys);
         const bloggerBadge = health.show_balloon
           ? `<span class="blogger-status-wrap"><button type="button" class="blogger-write-balloon" id="bloggerWriteBalloon">${escHtml(health.balloon_text || 'Google Blogger API 쓰기가 72시간 이상 막혀 있습니다. 클릭하면 다시 확인합니다.')}</button>${bloggerPill}</span>`
           : bloggerPill;
         const badges = [
-          makePill(`Instagram(${p.instagram.image_host_provider})`, p.instagram.configured, p.instagram.missing_keys),
+          makeInstagramPill(p.instagram),
           bloggerBadge,
           makePill('Telegra.ph', p.telegraph.configured, p.telegraph.missing_keys),
         ];
@@ -1745,6 +1759,12 @@
       }
 
       const isDry = document.getElementById('dryRunToggle').checked;
+      if (warnIfBlogApiRestricted(platforms, isDry)) return;
+      platforms = livePlatformsSkippingRestrictedBlog(platforms, isDry);
+      if (!platforms.length) {
+        alert(window.bloggerInsertBlockMessage || 'Google Blogger 새 글 API가 제한되어 있습니다.');
+        return;
+      }
       if (isDry) {
         executePublishApi(platforms, true);
       } else {
@@ -1757,12 +1777,37 @@
       }
     }
 
+    function livePlatformsSkippingRestrictedBlog(platforms, isDryRun) {
+      if (isDryRun || !window.bloggerInsertRestricted) return platforms;
+      return platforms.filter((p) => p !== 'blog');
+    }
+
+    function warnIfBlogApiRestricted(platforms, isDryRun) {
+      if (isDryRun || !window.bloggerInsertRestricted || !platforms.includes('blog')) return false;
+      const msg = window.bloggerInsertBlockMessage || 'Google Blogger 새 글 API가 제한되어 오늘 글을 API로 다시 올리지 않습니다.';
+      if (platforms.length === 1) {
+        alert(msg);
+        return true;
+      }
+      return false;
+    }
+
     async function executePublishApi(platforms, isDryRun) {
+      if (warnIfBlogApiRestricted(platforms, isDryRun)) return;
+      platforms = livePlatformsSkippingRestrictedBlog(platforms, isDryRun);
       const feedbackMap = {
         instagram: document.getElementById('feedbackInstagram'),
         blog: document.getElementById('feedbackBlog'),
         telegraph: document.getElementById('feedbackTelegraph'),
       };
+      if (!isDryRun && window.bloggerInsertRestricted) {
+        const blogFb = feedbackMap.blog;
+        if (blogFb) {
+          blogFb.className = 'publish-feedback error';
+          blogFb.textContent = window.bloggerInsertBlockMessage;
+          blogFb.classList.remove('hidden');
+        }
+      }
 
       platforms.forEach((p) => {
         const el = feedbackMap[p];
@@ -2151,7 +2196,7 @@
         const d = payload.data;
         deskActiveDraftId = '';
         fillDeskEditors(d);
-        document.getElementById('deskImageMeta').textContent = `Gemini 생성 완료 (${d.image_resolution})`;
+        document.getElementById('deskImageMeta').textContent = `${d.image_model_used || '대표 이미지'} · ${d.image_resolution}`;
         const syncNote = d.synced_to_notion ? " · Notion 'My OmniPosting' 동시 반영 ✅" : '';
         setDeskBanner(
           `✨ <strong>AI 초안 · 대표 이미지 불러오기 완료!</strong> (모델: <code>${escHtml(d.model_used)}</code>${syncNote})<br>` +
@@ -2303,6 +2348,13 @@
         alert('배포할 채널을 최소 1개 이상 체크해 주세요.');
         return;
       }
+      const deskDry = document.getElementById('deskDryRunCb').checked;
+      if (warnIfBlogApiRestricted(platforms, deskDry)) return;
+      platforms = livePlatformsSkippingRestrictedBlog(platforms, deskDry);
+      if (!platforms.length) {
+        alert(window.bloggerInsertBlockMessage || 'Google Blogger 새 글 API가 제한되어 있습니다.');
+        return;
+      }
       const payload = collectDeskPayload();
       if (!payload.topic && !payload.blog_title) {
         alert('배포할 주제나 원고가 비어 있습니다. 먼저 글을 작성하거나 [✨ 1. Gemini 글·그림 가져오기]를 실행해 주세요!');
@@ -2321,6 +2373,12 @@
     }
 
     async function executeDeskPublish(platforms, isDryRun) {
+      if (warnIfBlogApiRestricted(platforms, isDryRun)) return;
+      platforms = livePlatformsSkippingRestrictedBlog(platforms, isDryRun);
+      if (!platforms.length) {
+        alert(window.bloggerInsertBlockMessage || 'Google Blogger 새 글 API가 제한되어 있습니다.');
+        return;
+      }
       const payload = collectDeskPayload();
       payload.platforms = platforms;
       payload.dry_run = isDryRun;
@@ -2517,7 +2575,10 @@
         feedback.innerHTML = '<strong>주제를 선택하거나 직접 입력해 주세요.</strong>';
         return;
       }
-      if (!window.confirm(`'${topic}' 주제로 글을 생성하고 블로그 · 인스타그램 · Telegra.ph에 배포할까요?`)) {
+      const channelNote = window.bloggerInsertRestricted
+        ? '인스타그램 · Telegra.ph에 배포할까요? Google Blogger 새 글 API 제한이 풀릴 때까지 블로그는 올리지 않습니다.'
+        : '블로그 · 인스타그램 · Telegra.ph에 배포할까요?';
+      if (!window.confirm(`'${topic}' 주제로 글을 생성하고 ${channelNote}`)) {
         return;
       }
       const btn = document.getElementById('dailyPublishBtn');
