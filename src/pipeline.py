@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable
 
 from src.config import DEFAULT_TOPIC, OUTPUT_DIR, Settings, load_settings
@@ -218,6 +219,39 @@ class ContentAutomationPipeline:
         pub_ok_count = sum(1 for r in publish_results if r.success)
         extra_msg = f", 실시간 공개 발행 {pub_ok_count}개 채널 완료" if auto_publish else ""
         notify(f"전체 파이프라인 완료! ({elapsed:.1f}초 소요, Notion {notion_result['rows_created_count']}행 저장{extra_msg})")
+        log_path = OUTPUT_DIR / "실행로그.md"
+        log_lines = [
+            "# OmniPost 실행 로그",
+            "",
+            f"- 주제 입력: {clean_topic}",
+            f"- A/B 테스트: {'사용' if enable_ab_test else '미사용'}",
+            f"- 자동 발행: {'사용' if auto_publish else '미사용'}",
+            f"- 소요 시간: {elapsed:.1f}초",
+            f"- 텍스트 모델: {default_bundle.model_used}",
+            f"- 이미지 모델: {image_result.model_used}",
+            f"- 대표 이미지: {image_result.width}x{image_result.height}",
+            f"- Notion 저장 행: {notion_result.get('rows_created_count', 0)}",
+            f"- Notion 페이지: {notion_result.get('page_url', '')}",
+            "",
+            "## 단계",
+            "",
+            "1. 주제 입력 후 인스타그램·구글 블로그·X(구 트위터) 원고 생성",
+            "2. A/B 톤 비교 생성" if enable_ab_test else "2. A/B 테스트 생략",
+            "3. 주제 맞춤 대표 이미지 생성",
+            "4. Notion 협업 페이지에 텍스트와 이미지 저장",
+            "5. 결과물 폴더에 플랫폼별 파일 저장",
+            "",
+            "## 산출 파일",
+            "",
+        ]
+        for key, path in saved_files.items():
+            try:
+                shown = str(Path(path).resolve().relative_to(OUTPUT_DIR.parent.resolve()))
+            except ValueError:
+                shown = Path(path).name
+            log_lines.append(f"- {key}: `{shown.replace(chr(92), '/')}`")
+        log_path.write_text("\n".join(log_lines) + "\n", encoding="utf-8")
+        saved_files["run_log"] = str(log_path)
 
         return PipelineExecutionResult(
             topic=clean_topic,

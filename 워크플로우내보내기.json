@@ -2,7 +2,7 @@
   "app_name": "OmniPost",
   "workflow_name": "OmniPost — AI Multi-Channel Content Automation & 3-Channel Public Publisher",
   "version": "3.2.0",
-  "exported_at": "2026-12-24 17:23:06 KST",
+  "exported_at": "2026-12-26 17:35:46 KST",
   "security_notice": "All API keys, integration tokens, and OAuth secrets are masked.",
   "channels": [
     "Instagram (Meta Graph v21)",
@@ -19,9 +19,9 @@
   },
   "models": {
     "configured_text_model": "gemini-3.5-flash-lite",
-    "active_text_model": "gemini-3.5-flash",
+    "active_text_model": "gemini-3.5-flash-lite",
     "configured_image_model": "gemini-3.1-flash-image",
-    "active_image_model": "gemini-3.1-flash-image (nano-banana-cached)",
+    "active_image_model": "unsplash-photo-fallback",
     "image_aspect_ratio": "16:9"
   },
   "notion_integration": {
@@ -66,11 +66,11 @@
   "latest_run_metrics": {
     "topic": "2026년 AI 에이전트가 바꾸는 직장인의 하루",
     "ab_test_enabled": true,
-    "instagram_chars_with_spaces": 254,
+    "instagram_chars_with_spaces": 206,
     "instagram_hashtags": 10,
-    "blog_chars_without_spaces": 825,
-    "blog_subheadings": 4,
-    "telegraph_chars_with_spaces": 197,
-    "hero_image_resolution": "1344x756"
+    "blog_chars_without_spaces": 553,
+    "blog_subheadings": 3,
+    "telegraph_chars_with_spaces": 127,
+    "hero_image_resolution": "1600x900"
   }
 }

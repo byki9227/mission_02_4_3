@@ -18,7 +18,8 @@ def build_ab_conclusion_points(topic: str) -> list[str]:
     return [
         f"[인스타그램 → Version A(친근함) 우세] 모바일 피드 스크롤 환경에서는 '{topic}'를 일상 속 공감 에피소드와 대화체(~해요)로 풀어낸 A안이 저장·댓글 반응 유도에 훨씬 유리합니다.",
         f"[구글 블로그(Google Blogger) → Version B(전문적) 우세] 검색 유입 독자는 체류 시간 동안 실질적인 업무 전환 프레임워크와 깊이 있는 인사이트를 기대하므로, 논리적 소제목(##)과 구조적 분석을 제공하는 B안이 신뢰도와 공유 가치를 높입니다.",
-        "[Telegra.ph 인스턴트 브리핑 → 목적별 이원화(공감 공유 A / 임원·팀 브리핑 B)] 메신저 링크 프리뷰로 가벼운 공감을 유도할 때는 A안이, 슬랙·노션·사내 채널에서 10초 핵심 인사이트 카드 아카이빙을 목적으로 할 때는 밀도 높은 B안이 효과적입니다.",
+        "[X(구 트위터) 280자 요약 → 목적별 이원화(공감 공유 A / 핵심 브리핑 B)] 타임라인에서 가벼운 공감을 유도할 때는 A안이, 링크를 열기 전 10초 안에 핵심만 전달할 때는 밀도 높은 B안이 효과적입니다.",
+        "[Telegra.ph 인스턴트 브리핑 → X와 같은 280자 단문 제약] 같은 요약문을 영구 링크로 남길 때 Telegra.ph 발행본으로 재사용합니다.",
     ]
 
 
@@ -103,6 +104,27 @@ def export_deliverables(
     tg_path = output_dir / "텔레그래프.md"
     tg_path.write_text(tg_md, encoding="utf-8")
     saved_files["telegraph"] = str(tg_path)
+
+    # 4-B. Assignment third platform: X (Twitter) 280-char summary
+    twitter_md = (
+        f"# X(구 트위터) 콘텐츠 결과물\n\n"
+        f"- **채널:** X / Twitter\n"
+        f"- **주제:** {default_bundle.topic}\n"
+        f"- **적용 버전:** `{default_bundle.tone_code}` (Prompt v3)\n"
+        f"- **생성 모델:** `{default_bundle.model_used}`\n"
+        f"- **생성 일시:** {now_str}\n"
+        f"- **실측 글자 수:** 공백·해시태그 포함 **{tg_post.metrics.char_count_with_spaces}자 / 280자** "
+        f"(과제 기준: X 요약은 280자 이내)\n"
+        f"- **해시태그 수:** **{tg_post.metrics.hashtag_count}개**\n"
+        f"- **검증 상태:** **{'PASS ✅' if tg_post.metrics.passed and tg_post.metrics.char_count_with_spaces <= 280 else 'FAIL ❌'}**\n"
+        f"- **작성 원칙:** 인스타그램 캡션·블로그 본문과 다른 첫 문장으로, 핵심 변화만 280자 안에 압축합니다.\n\n"
+        f"---\n\n"
+        f"## 요약 원문\n\n"
+        f"{tg_post.text}\n"
+    )
+    twitter_path = output_dir / "X_트위터.md"
+    twitter_path.write_text(twitter_md, encoding="utf-8")
+    saved_files["twitter"] = str(twitter_path)
 
     # 5. Bonus Deliverable: A/B Test Comparison Report
     if ab_bundles is not None:
@@ -217,7 +239,7 @@ def _render_ab_comparison_markdown(
 | **인스타그램** | 첫 줄 후킹 요약 | {ig_a_preview} | {ig_b_preview} | - |
 | **구글 블로그** | 본문 분량 / 소제목(`##`) | 공백 제외 {bundle_a.blog.metrics.char_count_without_spaces}자 / 소제목 {bundle_a.blog.metrics.subheading_count}개 | 공백 제외 {bundle_b.blog.metrics.char_count_without_spaces}자 / 소제목 {bundle_b.blog.metrics.subheading_count}개 | A: {'PASS ✅' if bundle_a.blog.metrics.passed else 'FAIL'} / B: {'PASS ✅' if bundle_b.blog.metrics.passed else 'FAIL'} |
 | **구글 블로그** | 포스트 제목 | {bundle_a.blog.title} | {bundle_b.blog.title} | - |
-| **Telegra.ph** | 전체 글자 수 / 해시태그 | 공백 포함 {bundle_a.telegraph.metrics.char_count_with_spaces}/280자 / {bundle_a.telegraph.metrics.hashtag_count}개 | 공백 포함 {bundle_b.telegraph.metrics.char_count_with_spaces}/280자 / {bundle_b.telegraph.metrics.hashtag_count}개 | A: {'PASS ✅' if bundle_a.telegraph.metrics.passed else 'FAIL'} / B: {'PASS ✅' if bundle_b.telegraph.metrics.passed else 'FAIL'} |
+| **X(구 트위터)** | 전체 글자 수 / 해시태그 | 공백 포함 {bundle_a.telegraph.metrics.char_count_with_spaces}/280자 / {bundle_a.telegraph.metrics.hashtag_count}개 | 공백 포함 {bundle_b.telegraph.metrics.char_count_with_spaces}/280자 / {bundle_b.telegraph.metrics.hashtag_count}개 | A: {'PASS ✅' if bundle_a.telegraph.metrics.passed else 'FAIL'} / B: {'PASS ✅' if bundle_b.telegraph.metrics.passed else 'FAIL'} |
 
 ---
 
@@ -251,7 +273,7 @@ def _render_ab_comparison_markdown(
 
 ---
 
-### 2-3. Telegra.ph (초단문 핵심 브리핑)
+### 2-3. X(구 트위터) 280자 요약
 
 | 구분 | 브리핑 제목 | 생성 원문 (공백 포함 실측 글자 수) |
 |---|---|---|
@@ -266,5 +288,10 @@ def _render_ab_comparison_markdown(
 {conclusion_bullets}
 
 ### 3-2. 실무 적용 권장안 (Hybrid Multi-Channel Strategy)
-단일 주제를 원소스 멀티유즈(OSMU)로 매일 배포할 때 **인스타그램은 Version A(친근한 공감형)**로 시각적 주목도와 도달을 확보하고, **구글 블로그(Google Blogger)는 Version B(전문 분석형)**로 검색 유입 독자에게 심층 아카이브를 제공하며, **Telegra.ph는 280자 이내 핵심 요약 브리핑 카드**로 즉시 공유 가능한 경량 링크를 제공하는 3채널 누적 발행 전략이 가장 효과적입니다.
+단일 주제를 원소스 멀티유즈(OSMU)로 매일 배포할 때 **인스타그램은 Version A(친근한 공감형)**로 시각적 주목도와 도달을 확보하고, **구글 블로그(Google Blogger)는 Version B(전문 분석형)**로 검색 유입 독자에게 심층 아카이브를 제공하며, **X(구 트위터)는 280자 이내 핵심 요약**으로 즉시 공유 가능한 경량 문장을 제공하는 3채널 전략이 가장 효과적입니다.
+
+### 3-3. 두 버전이 다른 이유
+- **인스타그램:** A는 독자의 아침 피로에 말을 거는 대화체이고, B는 업무 변화를 수치·구조로 정리한 브리핑이라 저장을 부르는 방식이 다릅니다.
+- **구글 블로그:** A는 하루 경험담으로 공감을 쌓고, B는 소제목마다 역할 변화를 분석해 검색 독자가 얻는 정보가 다릅니다.
+- **X(구 트위터):** A는 짧은 체감 한 줄로 반응을 유도하고, B는 패러다임 전환을 한 문장으로 압축해 전달 목적이 다릅니다.
 """
